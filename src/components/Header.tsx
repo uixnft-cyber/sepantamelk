@@ -1,0 +1,180 @@
+import { useState } from 'react';
+import { Menu, Moon, Sun, X } from 'lucide-react';
+import type { AuthUser } from '../types';
+
+interface HeaderProps {
+  currentPath: string;
+  onNavigate: (path: string) => void;
+  authUser: AuthUser | null;
+  theme: 'light' | 'dark';
+  onToggleTheme: () => void;
+}
+
+export function Header({
+  currentPath,
+  onNavigate,
+  authUser,
+  theme,
+  onToggleTheme,
+}: HeaderProps) {
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [logoError, setLogoError] = useState(false);
+
+  const navLinks = [
+    { label: 'خانه', path: '/' },
+    { label: 'فروش', path: '/sale' },
+    { label: 'اجاره', path: '/rent' },
+    { label: 'زمین', path: '/land' },
+    { label: 'تجاری', path: '/other' },
+    { label: 'بیشتر بدانید', path: '/blog' },
+    { label: 'درباره ما', path: '/about' },
+    { label: 'تماس با ما', path: '/contact' },
+  ];
+
+  const primaryLabel =
+    authUser?.role === 'consultant'
+      ? 'پنل مشاور'
+      : authUser?.role === 'admin'
+        ? 'پنل مدیر کل'
+        : 'سپردن ملک';
+
+  const primaryTarget =
+    authUser?.role === 'admin'
+      ? '/admin'
+      : authUser?.role === 'consultant'
+        ? '/consultant'
+        : '/contact';
+
+  const handleNav = (path: string) => {
+    setMobileOpen(false);
+    onNavigate(path);
+  };
+
+  return (
+    <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-sm border-b border-[#D9A441]/30">
+      <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 h-14 md:h-16 flex items-center justify-between gap-4 lg:gap-8">
+        {/* Zone 1: Brand Logo */}
+        <a
+          href="/"
+          onClick={(e) => {
+            e.preventDefault();
+            handleNav('/');
+          }}
+          aria-label="املاک سپنتا - صفحه اصلی"
+          className="inline-flex items-center gap-2 shrink-0 rounded-lg dark:bg-[#FFFFFF] dark:px-2.5 dark:py-1 transition-colors"
+        >
+          {!logoError ? (
+            <img
+              src="/assets/aistudio/_____a8530f9d.png"
+              alt="املاک سپنتا"
+              referrerPolicy="no-referrer"
+              onError={() => setLogoError(true)}
+              className="h-7 md:h-8 lg:h-9 w-auto object-contain"
+            />
+          ) : (
+            <span className="text-lg font-extrabold tracking-tight text-[#454545] whitespace-nowrap">
+              املاک سپنتا
+            </span>
+          )}
+        </a>
+
+        {/* Zone 2: Clean single-line nav links visible on desktop/tablet (md+) */}
+        <nav className="hidden md:flex items-center gap-3 lg:gap-5 text-xs lg:text-[13px] font-medium text-[#454545]/85">
+          {navLinks.map((item) => {
+            const isActive =
+              currentPath === item.path ||
+              (item.path === '/blog' && currentPath.startsWith('/blog/'));
+            return (
+              <a
+                key={item.path}
+                href={item.path}
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleNav(item.path);
+                }}
+                className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
+                  isActive
+                    ? 'text-[#007E7A] border-[#009F9B] font-semibold'
+                    : 'border-transparent hover:text-[#007E7A] hover:border-[#D9A441]'
+                }`}
+              >
+                {item.label}
+              </a>
+            );
+          })}
+        </nav>
+
+        {/* Zone 3: Theme Toggle + 1 primary action */}
+        <div className="flex items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            aria-label={theme === 'dark' ? 'تغییر به حالت روز' : 'تغییر به حالت شب'}
+            title={theme === 'dark' ? 'حالت روز' : 'حالت شب'}
+            className="inline-flex items-center justify-center gap-1.5 px-2.5 h-9 rounded-lg border border-slate-200 bg-[#F5F6F6] text-[#454545] hover:border-[#D9A441] transition-colors cursor-pointer shrink-0"
+          >
+            {theme === 'dark' ? (
+              <>
+                <Sun className="w-4 h-4 text-[#D9A441]" />
+                <span className="hidden xl:inline text-xs font-medium">روز</span>
+              </>
+            ) : (
+              <>
+                <Moon className="w-4 h-4 text-[#007E7A]" />
+                <span className="hidden xl:inline text-xs font-medium">شب</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleNav(primaryTarget)}
+            className="hidden sm:inline-flex items-center justify-center px-4 py-2 text-xs font-semibold text-white bg-[#009F9B] rounded-lg hover:bg-[#007E7A] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            {primaryLabel}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMobileOpen((prev) => !prev)}
+            aria-label="منوی ناوبری"
+            className="md:hidden inline-flex items-center justify-center w-10 h-10 rounded-lg border border-slate-200 text-[#454545] hover:bg-[#F5F6F6] transition-colors"
+          >
+            {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </button>
+        </div>
+      </div>
+
+      {/* Mobile Navigation Drawer */}
+      {mobileOpen && (
+        <div className="md:hidden border-t border-slate-200 bg-white px-4 py-4 space-y-1.5">
+          {navLinks.map((item) => (
+            <a
+              key={item.path}
+              href={item.path}
+              onClick={(e) => {
+                e.preventDefault();
+                handleNav(item.path);
+              }}
+              className={`block px-3 py-2.5 rounded-lg text-sm font-medium ${
+                currentPath === item.path ||
+                (item.path === '/blog' && currentPath.startsWith('/blog/'))
+                  ? 'bg-[#009F9B]/10 text-[#007E7A]'
+                  : 'text-[#454545] hover:bg-[#F5F6F6]'
+              }`}
+            >
+              {item.label}
+            </a>
+          ))}
+          <button
+            type="button"
+            onClick={() => handleNav(primaryTarget)}
+            className="w-full mt-2 px-4 py-2.5 text-sm font-semibold text-white bg-[#009F9B] rounded-lg hover:bg-[#007E7A] transition-colors"
+          >
+            {primaryLabel}
+          </button>
+        </div>
+      )}
+    </header>
+  );
+}

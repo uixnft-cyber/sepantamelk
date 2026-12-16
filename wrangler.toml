@@ -1,0 +1,18 @@
+#:schema node_modules/wrangler/config-schema.json
+name = "sepanta-real-estate-api"
+compatibility_date = "2026-03-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Cloudflare D1 Database Binding
+# Replace database_id with your provisioned Cloudflare D1 UUID before deploying via Wrangler
+[[d1_databases]]
+binding = "DB"
+database_name = "sepanta-realestate-d1"
+database_id = "REPLACE_WITH_CLOUDFLARE_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+# Cloudflare R2 Media Bucket Binding
+# Create bucket with: npx wrangler r2 bucket create sepanta-realestate-media
+[[r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "sepanta-realestate-media"

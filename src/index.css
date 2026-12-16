@@ -1,0 +1,194 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Vazirmatn", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-sepanta-teal: #009F9B;
+  --color-sepanta-teal-dark: #007E7A;
+  --color-sepanta-gold: #D9A441;
+  --color-sepanta-ink: #454545;
+  --color-sepanta-card: #F5F6F6;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    background-color: #FFFFFF;
+    color: #454545;
+  }
+
+  html.dark {
+    color-scheme: dark;
+    background-color: #121719;
+    color: #E8EEEE;
+  }
+
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Night mode surface, border, and ink tokens across all pages & portals */
+@layer utilities {
+  html.dark body,
+  html.dark .bg-white {
+    background-color: #141A1C;
+  }
+
+  html.dark .bg-white\/95 {
+    background-color: rgba(20, 26, 28, 0.94);
+  }
+
+  html.dark .bg-white\/85 {
+    background-color: rgba(20, 26, 28, 0.86);
+  }
+
+  html.dark .bg-white\/60 {
+    background-color: rgba(20, 26, 28, 0.65);
+  }
+
+  html.dark .bg-\[\#F5F6F6\] {
+    background-color: #1B2225;
+  }
+
+  html.dark .bg-\[\#F5F6F6\]\/70 {
+    background-color: rgba(27, 34, 37, 0.78);
+  }
+
+  html.dark .bg-\[\#F5F6F6\]\/60 {
+    background-color: rgba(27, 34, 37, 0.68);
+  }
+
+  html.dark .bg-slate-100 {
+    background-color: #20292D;
+  }
+
+  html.dark .bg-slate-200 {
+    background-color: #263136;
+  }
+
+  html.dark .bg-\[\#454545\] {
+    background-color: #0E1315;
+  }
+
+  html.dark .from-white\/80 {
+    --tw-gradient-from: rgba(18, 23, 25, 0.85);
+  }
+
+  html.dark .via-\[\#F5F6F6\]\/70 {
+    --tw-gradient-via: rgba(27, 34, 37, 0.8);
+  }
+
+  html.dark .from-\[\#F5F6F6\] {
+    --tw-gradient-from: #1B2225;
+  }
+
+  html.dark .to-\[\#F5F6F6\] {
+    --tw-gradient-to: #1B2225;
+  }
+
+  html.dark .via-slate-200 {
+    --tw-gradient-via: #2A353A;
+  }
+
+  html.dark .border-slate-100 {
+    border-color: #222B2F;
+  }
+
+  html.dark .border-slate-200 {
+    border-color: #2A353A;
+  }
+
+  html.dark .border-slate-200\/90 {
+    border-color: rgba(42, 53, 58, 0.9);
+  }
+
+  html.dark .border-slate-200\/80 {
+    border-color: rgba(42, 53, 58, 0.8);
+  }
+
+  html.dark .border-slate-200\/70 {
+    border-color: rgba(42, 53, 58, 0.7);
+  }
+
+  html.dark .text-\[\#454545\] {
+    color: #EAEFEF;
+  }
+
+  html.dark .text-\[\#454545\]\/90 {
+    color: rgba(234, 239, 239, 0.9);
+  }
+
+  html.dark .text-\[\#454545\]\/85 {
+    color: rgba(234, 239, 239, 0.85);
+  }
+
+  html.dark .text-\[\#454545\]\/80 {
+    color: rgba(234, 239, 239, 0.8);
+  }
+
+  html.dark .text-\[\#454545\]\/75 {
+    color: rgba(234, 239, 239, 0.75);
+  }
+
+  html.dark .text-\[\#454545\]\/70 {
+    color: rgba(234, 239, 239, 0.7);
+  }
+
+  html.dark .text-\[\#454545\]\/65 {
+    color: rgba(234, 239, 239, 0.65);
+  }
+
+  html.dark .text-\[\#454545\]\/60 {
+    color: rgba(234, 239, 239, 0.6);
+  }
+
+  html.dark .text-\[\#454545\]\/55 {
+    color: rgba(234, 239, 239, 0.55);
+  }
+
+  html.dark .text-\[\#454545\]\/50 {
+    color: rgba(234, 239, 239, 0.5);
+  }
+
+  html.dark .text-\[\#007E7A\] {
+    color: #2AD3CD;
+  }
+
+  html.dark .text-slate-300 {
+    color: #46555C;
+  }
+
+  html.dark .hover\:bg-\[\#F5F6F6\]:hover {
+    background-color: #232C30;
+  }
+
+  html.dark .hover\:bg-slate-200:hover {
+    background-color: #2E3A40;
+  }
+
+  html.dark .hover\:text-\[\#007E7A\]:hover {
+    color: #2AD3CD;
+  }
+
+  html.dark input::placeholder,
+  html.dark textarea::placeholder {
+    color: rgba(234, 239, 239, 0.45);
+  }
+}

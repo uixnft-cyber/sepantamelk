@@ -1,0 +1,6 @@
+{
+  "name": "املاک سپنتا",
+  "description": "سامانه جامع خرید، فروش، رهن و اجاره و مدیریت فایل‌های املاک سپنتا با پنل اختصاصی مشاوران و مدیر کل",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
