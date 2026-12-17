@@ -12,11 +12,12 @@ import {
 interface ContactPageProps {
   onNavigate: (path: string) => void;
   onNotify: (title: string, description?: string) => void;
+  officePhone: string;
 }
 
 const OFFICE_MOBILE = '09134605450';
 
-export function ContactPage({ onNavigate, onNotify }: ContactPageProps) {
+export function ContactPage({ onNavigate, onNotify, officePhone }: ContactPageProps) {
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [preferredTime, setPreferredTime] = useState('ساعات اداری (۹ تا ۱۸)');
@@ -96,6 +97,23 @@ export function ContactPage({ onNavigate, onNotify }: ContactPageProps) {
                 <p className="text-xs text-[#454545]/80 mt-1 leading-relaxed">
                   اصفهان، خیابان وحید، ابتدای خیابان خاقانی، روبروی خانه نان، ساختمان سپنتا، طبقه همکف
                 </p>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-3.5 pt-4 border-t border-slate-200">
+              <div className="w-10 h-10 rounded-lg bg-white border border-[#D9A441]/50 flex items-center justify-center text-[#D9A441] shrink-0">
+                <Phone className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-sm font-bold text-[#454545]">تلفن دفتر مرکزی</h2>
+                <a
+                  href={`tel:${officePhone}`}
+                  dir="ltr"
+                  className="inline-block text-sm font-bold text-[#007E7A] hover:underline mt-1 tabular-nums"
+                >
+                  {officePhone}
+                </a>
+                <p className="text-xs text-[#454545]/75 mt-1">برای تماس مستقیم با دفتر املاک سپنتا، شماره را لمس کنید.</p>
               </div>
             </div>
 

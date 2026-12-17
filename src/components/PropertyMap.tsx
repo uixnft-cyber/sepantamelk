@@ -68,7 +68,6 @@ export function PropertyMap({
             <APIProvider apiKey={MAPS_API_KEY} libraries={['marker']} language="fa">
               <GoogleMap
                 mapId="DEMO_MAP_ID"
-                internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
                 defaultCenter={centerCoords}
                 defaultZoom={hasCoords ? 15 : 11}
                 gestureHandling={mode === 'picker' ? 'greedy' : 'cooperative'}

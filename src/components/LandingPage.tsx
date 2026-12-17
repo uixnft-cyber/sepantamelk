@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   ArrowLeft,
   Building2,
@@ -37,6 +37,19 @@ interface LandingPageProps {
 }
 
 const HERO_IMAGE = '/src/assets/images/hero_sepanta_architecture_1797409349009.jpg';
+const DEFAULT_HERO_CONTENT = {
+  kicker: 'مرجع تخصصی معاملات و مشاوره املاک سپنتا',
+  title: 'انتخاب دقیق ملک با تایید تخصصی در املاک سپنتا',
+  description: 'کلیه فایل‌های فروش، رهن و اجاره، زمین و املاک تجاری پس از بررسی کارشناسی و استعلام مدارک، با اطلاعات مستند در اختیار شما قرار می‌گیرد.',
+  image: HERO_IMAGE,
+};
+const DEFAULT_ABOUT_PREVIEW = {
+  title: 'درباره املاک سپنتا',
+  description: 'املاک سپنتا با تمرکز بر ارائه خدمات تخصصی در حوزه خرید، فروش و اجاره املاک، تلاش می‌کند تجربه‌ای مطمئن، شفاف و حرفه‌ای برای مشتریان فراهم کند.\n\nما با شناخت بازار املاک و توجه به نیازهای هر مشتری، مسیر انتخاب و انجام معاملات ملکی را ساده‌تر و هدفمندتر می‌کنیم.',
+  buttonText: 'درباره ما بیشتر بدانید',
+  image: '/about-us/1c9f94b4-b179-4215-b601-211af704e202.jpeg',
+  visible: true,
+};
 const OFFICE_MOBILE = '09134605450';
 
 const CATEGORY_CARDS: {
@@ -79,6 +92,8 @@ export function LandingPage({
   onNotify,
 }: LandingPageProps) {
   const [heroImgError, setHeroImgError] = useState(false);
+  const [heroContent, setHeroContent] = useState(DEFAULT_HERO_CONTENT);
+  const [aboutPreview, setAboutPreview] = useState(DEFAULT_ABOUT_PREVIEW);
   const [catImgErrors, setCatImgErrors] = useState<Record<string, boolean>>({});
   const [searchQuery, setSearchQuery] = useState('');
   const [searchMinArea, setSearchMinArea] = useState('');
@@ -92,6 +107,53 @@ export function LandingPage({
   const [leadSubmitting, setLeadSubmitting] = useState(false);
   const [leadSent, setLeadSent] = useState(false);
   const [leadError, setLeadError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    apiFetch<{ sections?: Array<{ key: string; content: unknown }> }>('/api/cms/homepage')
+      .then(({ sections }) => {
+        const candidate = sections?.find((section) => section.key === 'hero')?.content;
+        if (candidate && typeof candidate === 'object' && active) {
+          const content = candidate as Record<string, unknown>;
+          const image = typeof content.image === 'string' &&
+            (content.image.startsWith('/src/assets/images/') ||
+              content.image.startsWith('/about-us/') ||
+              /^\/api\/v1\/media\/file\/[a-zA-Z0-9._-]+$/.test(content.image))
+            ? content.image
+            : HERO_IMAGE;
+          setHeroContent({
+            kicker: typeof content.kicker === 'string' ? content.kicker.slice(0, 120) : DEFAULT_HERO_CONTENT.kicker,
+            title: typeof content.title === 'string' ? content.title.slice(0, 180) : DEFAULT_HERO_CONTENT.title,
+            description: typeof content.description === 'string' ? content.description.slice(0, 1000) : DEFAULT_HERO_CONTENT.description,
+            image,
+          });
+        }
+        const previewCandidate = sections?.find((section) => section.key === 'aboutPreview')?.content;
+        if (active && previewCandidate && typeof previewCandidate === 'object') {
+          const preview = previewCandidate as Record<string, unknown>;
+          const previewImage = typeof preview.image === 'string' &&
+            (preview.image.startsWith('/about-us/') ||
+              /^\/api\/v1\/media\/file\/[a-zA-Z0-9._-]+$/.test(preview.image))
+            ? preview.image
+            : DEFAULT_ABOUT_PREVIEW.image;
+          setAboutPreview({
+            title: typeof preview.title === 'string' ? preview.title.slice(0, 120) : DEFAULT_ABOUT_PREVIEW.title,
+            description: typeof preview.description === 'string' ? preview.description.slice(0, 1200) : DEFAULT_ABOUT_PREVIEW.description,
+            buttonText: typeof preview.buttonText === 'string' ? preview.buttonText.slice(0, 80) : DEFAULT_ABOUT_PREVIEW.buttonText,
+            image: previewImage,
+            visible: preview.visible !== false,
+          });
+        }
+      })
+      .catch((cause: unknown) => {
+        console.error('Unable to load published homepage content.', cause);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => setHeroImgError(false), [heroContent.image]);
 
   const countsByCategory = useMemo(() => {
     const counts: Record<PropertyCategory, number> = { sale: 0, rent: 0, land: 0, other: 0 };
@@ -199,7 +261,7 @@ export function LandingPage({
             aria-hidden="true"
           >
             <img
-              src={HERO_IMAGE}
+              src={heroContent.image}
               alt=""
               referrerPolicy="no-referrer"
               onError={() => setHeroImgError(true)}
@@ -213,7 +275,7 @@ export function LandingPage({
           <div className="relative z-30 max-w-4xl mx-auto bg-white/85 backdrop-blur-xs border border-[#D9A441]/30 rounded-2xl p-6 sm:p-9 space-y-6 shadow-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs font-semibold text-[#007E7A] tracking-wide">
-                مرجع تخصصی معاملات و مشاوره املاک سپنتا
+                {heroContent.kicker}
               </p>
               <PWAInstallButton label="نصب نسخه اپلیکیشن" variant="compact" />
             </div>
@@ -223,11 +285,11 @@ export function LandingPage({
                 className="font-extrabold text-[#454545] leading-[1.25]"
                 style={{ fontSize: 'clamp(1.85rem, 3.4vw, 2.85rem)' }}
               >
-                انتخاب دقیق ملک با تایید تخصصی در املاک سپنتا
+                {heroContent.title}
               </h1>
 
               <p className="text-sm sm:text-base text-[#454545]/80 leading-relaxed max-w-2xl">
-                کلیه فایل‌های فروش، رهن و اجاره، زمین و املاک تجاری پس از بررسی کارشناسی و استعلام مدارک، با اطلاعات مستند در اختیار شما قرار می‌گیرد.
+                {heroContent.description}
               </p>
             </div>
 
@@ -349,6 +411,36 @@ export function LandingPage({
           </div>
         </div>
       </section>
+
+      {aboutPreview.visible && (
+        <section className="mx-auto w-full max-w-[1180px] px-4 sm:px-6 lg:px-8" aria-labelledby="about-preview-title">
+          <div className="grid items-center gap-8 rounded-[28px] border border-[#D9A441]/25 bg-[#FBFAF7] p-5 sm:p-8 md:grid-cols-2 md:gap-12 lg:p-12">
+            <div className="space-y-5">
+              <p className="text-xs font-semibold tracking-[0.16em] text-[#9A762F]">سپنتا · مشاور املاک شما</p>
+              <h2 id="about-preview-title" className="text-2xl font-bold leading-tight text-[#263532] sm:text-3xl">
+                {aboutPreview.title}
+              </h2>
+              <p className="whitespace-pre-line text-sm leading-8 text-[#596461] sm:text-base">
+                {aboutPreview.description}
+              </p>
+              <div className="flex justify-start">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('/about')}
+                  className="inline-flex items-center rounded-full bg-[#1D5A50] px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#16473F]"
+                >
+                  {aboutPreview.buttonText}
+                </button>
+              </div>
+            </div>
+            <img
+              src={aboutPreview.image}
+              alt="املاک سپنتا"
+              className="aspect-square w-full rounded-[24px] object-cover shadow-[0_24px_70px_-35px_rgba(27,45,43,0.5)]"
+            />
+          </div>
+        </section>
+      )}
 
       {/* LIVE SEARCH RESULTS (when filtering in Hero) */}
       {searchResults !== null && (

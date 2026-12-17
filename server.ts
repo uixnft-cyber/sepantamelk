@@ -7,6 +7,7 @@ import crypto from 'crypto';
 import dotenv from 'dotenv';
 import type {
   AuthenticatedRequest,
+  AuditLogRecord,
   ConsultantRecord,
   DatabaseSchema,
   InquiryRecord,
@@ -27,6 +28,14 @@ import {
   isR2Configured,
   testR2Connection,
 } from './server/infra/r2Adapter';
+import {
+  classifyPortalHost,
+  isPortalRouteAllowed,
+  requiredPortalForPath,
+  signPortalSession,
+  verifyPortalSession,
+  type SessionPortal,
+} from './server/security/portalAuth';
 import {
   removeMediaAsset,
   scanUntrackedUploads,
@@ -49,11 +58,86 @@ const DATA_DIR = path.resolve(ROOT_DIR, 'data');
 const DB_FILE = path.resolve(DATA_DIR, 'sepanta-db.json');
 const UPLOADS_DIR = path.resolve(DATA_DIR, 'uploads');
 
-// Runtime session signing secret (process.env override or ephemeral cryptographic secret)
-const SESSION_SECRET =
-  process.env.SESSION_SECRET && process.env.SESSION_SECRET.trim().length >= 16
-    ? process.env.SESSION_SECRET.trim()
-    : crypto.randomBytes(32).toString('hex');
+const DEVELOPMENT_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
+
+function getSessionSecret(): string {
+  const secret = (process.env.SESSION_SECRET || '').trim();
+  if (secret.length >= 32) return secret;
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('SESSION_SECRET must contain at least 32 characters in production.');
+  }
+  return DEVELOPMENT_SESSION_SECRET;
+}
+
+function getSessionCookieName(portal: SessionPortal): string {
+  const prefix = process.env.NODE_ENV === 'production' ? '__Host-' : '';
+  return `${prefix}sepanta_${portal}_session`;
+}
+
+function getCsrfCookieName(portal: SessionPortal): string {
+  const prefix = process.env.NODE_ENV === 'production' ? '__Host-' : '';
+  return `${prefix}sepanta_${portal}_csrf`;
+}
+
+function readCookie(req: Request, name: string): string | null {
+  const cookies = req.headers.cookie?.split(';') ?? [];
+  for (const cookie of cookies) {
+    const separator = cookie.indexOf('=');
+    if (separator < 0 || cookie.slice(0, separator).trim() !== name) continue;
+    try {
+      return decodeURIComponent(cookie.slice(separator + 1).trim());
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function getRequestPortal(req: AuthenticatedRequest): SessionPortal | null {
+  if (req.portalHost === 'admin') return 'admin';
+  if (req.portalHost === 'agent') return 'agent';
+  if (req.portalHost !== 'development') return null;
+
+  const routePortal = requiredPortalForPath(req.path);
+  if (routePortal) return routePortal;
+  const requestedPortal = req.headers['x-sepanta-portal'];
+  return requestedPortal === 'admin' || requestedPortal === 'agent' ? requestedPortal : null;
+}
+
+function setPortalSession(
+  res: Response,
+  portal: SessionPortal,
+  sessionToken: string,
+): void {
+  const secure = process.env.NODE_ENV === 'production';
+  const secureAttribute = secure ? '; Secure' : '';
+  const sessionCookie = [
+    `${getSessionCookieName(portal)}=${encodeURIComponent(sessionToken)}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Strict',
+    'Max-Age=86400',
+  ].join('; ');
+  const csrfToken = crypto.randomBytes(32).toString('hex');
+  const csrfCookie = [
+    `${getCsrfCookieName(portal)}=${csrfToken}`,
+    'Path=/',
+    'SameSite=Strict',
+    'Max-Age=86400',
+  ].join('; ');
+  res.append('Set-Cookie', `${sessionCookie}${secureAttribute}`);
+  res.append('Set-Cookie', `${csrfCookie}${secureAttribute}`);
+}
+
+function clearPortalSession(
+  res: Response,
+  portal: SessionPortal,
+): void {
+  const secureAttribute = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  for (const name of [getSessionCookieName(portal), getCsrfCookieName(portal)]) {
+    res.append('Set-Cookie', `${name}=; Path=/; Max-Age=0; SameSite=Strict${secureAttribute}`);
+  }
+}
 
 if (!fs.existsSync(DATA_DIR)) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -89,44 +173,6 @@ function verifyEnvPasscode(input: string, envPasscode: string): boolean {
   return crypto.timingSafeEqual(inputDigest, envDigest);
 }
 
-function signToken(payload: Omit<TokenPayload, 'exp'>): string {
-  const fullPayload: TokenPayload = {
-    ...payload,
-    exp: Date.now() + 24 * 60 * 60 * 1000,
-  };
-  const body = Buffer.from(JSON.stringify(fullPayload), 'utf8').toString('base64url');
-  const sig = crypto
-    .createHmac('sha256', SESSION_SECRET)
-    .update(body)
-    .digest('base64url');
-  return `${body}.${sig}`;
-}
-
-function verifyToken(token: string): TokenPayload | null {
-  const parts = token.split('.');
-  if (parts.length !== 2) return null;
-  const [body, sig] = parts;
-  if (!body || !sig) return null;
-  const expectedSig = crypto
-    .createHmac('sha256', SESSION_SECRET)
-    .update(body)
-    .digest('base64url');
-  try {
-    const sigBuf = Buffer.from(sig, 'utf8');
-    const expBuf = Buffer.from(expectedSig, 'utf8');
-    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
-      return null;
-    }
-    const parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as TokenPayload;
-    if (!parsed || typeof parsed.exp !== 'number' || parsed.exp < Date.now()) {
-      return null;
-    }
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
 function createInitialDb(): DatabaseSchema {
   const now = new Date().toISOString();
   const twoDaysAgo = new Date(Date.now() - 2 * 86400000).toISOString();
@@ -134,6 +180,7 @@ function createInitialDb(): DatabaseSchema {
 
   return {
     adminPasswordHash: null,
+    adminSessionVersion: 0,
     consultants: [
       {
         id: 'cons_1',
@@ -473,6 +520,7 @@ function createInitialDb(): DatabaseSchema {
       },
     ],
     mediaAssets: [],
+    auditLogs: [],
   };
 }
 
@@ -486,6 +534,9 @@ function readDb(): DatabaseSchema {
   const parsed = JSON.parse(raw) as DatabaseSchema;
   if (!Array.isArray(parsed.mediaAssets)) {
     parsed.mediaAssets = [];
+  }
+  if (!Array.isArray(parsed.auditLogs)) {
+    parsed.auditLogs = [];
   }
   return parsed;
 }
@@ -532,16 +583,30 @@ function isValidImagePath(url: unknown): url is string {
 }
 
 function extractAuth(req: AuthenticatedRequest): TokenPayload | null {
-  const header = req.headers.authorization;
-  if (!header || !header.startsWith('Bearer ')) return null;
-  const token = header.slice(7).trim();
+  const portal = getRequestPortal(req);
+  if (!portal) return null;
+  const token = readCookie(req, getSessionCookieName(portal));
   if (!token) return null;
-  return verifyToken(token);
+  const user = verifyPortalSession(token, getSessionSecret(), portal);
+  if (!user) return null;
+  if (user.role === 'admin') {
+    const db = readDb();
+    if ((db.adminSessionVersion || 0) !== (user.sessionVersion || 0)) return null;
+  }
+  if (user.role === 'consultant') {
+    const consultant = readDb().consultants.find((item) => item.id === user.id);
+    if (
+      !consultant ||
+      consultant.status !== 'active' ||
+      (consultant.sessionVersion || 0) !== (user.sessionVersion || 0)
+    ) return null;
+  }
+  return user;
 }
 
 function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
   const user = extractAuth(req);
-  if (!user) {
+  if (!user || user.portal !== getRequestPortal(req)) {
     res.status(401).json({ error: 'لطفاً ابتدا وارد حساب کاربری خود شوید.' });
     return;
   }
@@ -551,7 +616,7 @@ function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunctio
 
 function requireAdmin(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
   const user = extractAuth(req);
-  if (!user || user.role !== 'admin') {
+  if (!user || user.role !== 'admin' || user.portal !== 'admin') {
     res.status(403).json({ error: 'دسترسی فقط برای مدیر کل مجاز است.' });
     return;
   }
@@ -561,7 +626,7 @@ function requireAdmin(req: AuthenticatedRequest, res: Response, next: NextFuncti
 
 function requireConsultant(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
   const user = extractAuth(req);
-  if (!user || user.role !== 'consultant') {
+  if (!user || user.role !== 'consultant' || user.portal !== 'agent') {
     res.status(403).json({ error: 'دسترسی فقط برای مشاوران ثبت‌شده مجاز است.' });
     return;
   }
@@ -680,8 +745,100 @@ async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
   app.use(attachRequestContext);
+  app.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    const portal = classifyPortalHost(
+      req.headers.host || '',
+      process.env.NODE_ENV !== 'production',
+    );
+    req.portalHost = portal;
+    if (portal === 'unknown') {
+      res.status(421).json({ error: 'This host is not configured for Sepanta Real Estate.' });
+      return;
+    }
+    if (!isPortalRouteAllowed(portal, req.path)) {
+      res.status(403).json({ error: 'This portal cannot access the requested endpoint.' });
+      return;
+    }
+    next();
+  });
   app.use('/api', apiCorsPolicy);
+  app.use('/api', (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+      next();
+      return;
+    }
+
+    const host = req.headers.host;
+    const origin = req.headers.origin;
+    if (!host || !origin) {
+      res.status(403).json({ error: 'A same-origin request is required.' });
+      return;
+    }
+
+    try {
+      const expectedOrigin = new URL(`${req.secure ? 'https' : 'http'}://${host}`).origin;
+      if (new URL(origin).origin !== expectedOrigin) {
+        res.status(403).json({ error: 'Cross-origin requests are not allowed.' });
+        return;
+      }
+    } catch {
+      res.status(403).json({ error: 'The request origin is invalid.' });
+      return;
+    }
+
+    const portal = getRequestPortal(req);
+    if (portal) {
+      const sessionCookie = readCookie(req, getSessionCookieName(portal));
+      if (sessionCookie) {
+        const csrfCookie = readCookie(req, getCsrfCookieName(portal));
+        const csrfHeader = req.headers['x-csrf-token'];
+        if (
+          !csrfCookie ||
+          typeof csrfHeader !== 'string' ||
+          csrfCookie.length !== csrfHeader.length ||
+          !crypto.timingSafeEqual(Buffer.from(csrfCookie), Buffer.from(csrfHeader))
+        ) {
+          res.status(403).json({ error: 'The CSRF token is missing or invalid.' });
+          return;
+        }
+      }
+    }
+    next();
+  });
   app.use(express.json({ limit: '10mb' }));
+  app.use('/api', (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    const shouldAudit =
+      ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) &&
+      (req.path.startsWith('/admin/') ||
+        req.path.startsWith('/v1/admin/') ||
+        req.path.startsWith('/consultant/') ||
+        req.path.startsWith('/auth/'));
+    if (shouldAudit) {
+      res.once('finish', () => {
+        const db = readDb();
+        const actor = req.authUser;
+        const record: AuditLogRecord = {
+          id: `audit_${crypto.randomUUID()}`,
+          actorId: actor?.id || 'anonymous',
+          actorRole: actor?.role || 'anonymous',
+          action: `${req.method} ${req.path}`.slice(0, 200),
+          statusCode: res.statusCode,
+          requestId: req.requestId || 'unknown',
+          createdAt: new Date().toISOString(),
+        };
+        db.auditLogs = [record, ...(db.auditLogs || [])].slice(0, 1000);
+        try {
+          writeDb(db);
+        } catch (error) {
+          console.error(
+            `[Audit Log ${record.requestId}]`,
+            error instanceof Error ? error.message : 'Unable to persist audit event.',
+          );
+        }
+      });
+    }
+    next();
+  });
 
   const authRateLimiter = createRateLimiter({
     windowMs: 15 * 60 * 1000,
@@ -779,37 +936,18 @@ async function startServer() {
     const hasHash = Boolean(db.adminPasswordHash);
     res.json({
       configured: hasEnv || hasHash,
-      needsSetup: !hasEnv && !hasHash,
+      needsSetup: false,
       viaEnv: hasEnv,
     });
   });
 
   app.post('/api/auth/admin/setup', (req, res) => {
-    const envPasscode = (process.env.ADMIN_PASSCODE || '').trim();
-    if (envPasscode.length > 0) {
-      res.status(403).json({ error: 'رمز مدیر کل از طریق تنظیمات سرور پیکربندی شده است.' });
-      return;
-    }
-    const db = readDb();
-    if (db.adminPasswordHash) {
-      res.status(403).json({ error: 'رمز عبور مدیر کل پیش‌تر تنظیم شده است.' });
-      return;
-    }
-    const password = typeof req.body?.password === 'string' ? req.body.password : '';
-    if (password.length < 6 || password.length > 128) {
-      res.status(400).json({ error: 'رمز عبور باید حداقل ۶ کاراکتر باشد.' });
-      return;
-    }
-    db.adminPasswordHash = hashPassword(password);
-    writeDb(db);
-    const token = signToken({ id: 'admin', role: 'admin', name: 'مدیر کل املاک سپنتا' });
-    res.status(201).json({
-      token,
-      user: { id: 'admin', role: 'admin', name: 'مدیر کل املاک سپنتا' },
+    res.status(403).json({
+      error: 'Initial administrator credentials must be provisioned as a server-side secret.',
     });
   });
 
-  app.post('/api/auth/admin/login', (req, res) => {
+  app.post('/api/auth/admin/login', (req: AuthenticatedRequest, res) => {
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
     if (!password) {
       res.status(400).json({ error: 'وارد کردن رمز عبور الزامی است.' });
@@ -820,11 +958,15 @@ async function startServer() {
 
     let valid = false;
     if (envPasscode.length > 0) {
+      if (envPasscode.length < 12) {
+        res.status(503).json({ error: 'ADMIN_PASSCODE must contain at least 12 characters.' });
+        return;
+      }
       valid = verifyEnvPasscode(password, envPasscode);
     } else if (db.adminPasswordHash) {
       valid = verifyPassword(password, db.adminPasswordHash);
     } else {
-      res.status(400).json({ error: 'ابتدا رمز عبور اولیه مدیر کل را تنظیم کنید.' });
+      res.status(503).json({ error: 'Administrator authentication is not configured.' });
       return;
     }
 
@@ -833,17 +975,27 @@ async function startServer() {
       return;
     }
 
-    const token = signToken({ id: 'admin', role: 'admin', name: 'مدیر کل املاک سپنتا' });
-    res.json({
-      token,
-      user: { id: 'admin', role: 'admin', name: 'مدیر کل املاک سپنتا' },
-    });
+    const portal = 'admin';
+    const token = signPortalSession(
+      {
+        id: 'admin',
+        role: 'admin',
+        name: 'مدیر کل املاک سپنتا',
+        portal,
+        sessionVersion: db.adminSessionVersion || 0,
+      },
+      getSessionSecret(),
+    );
+    setPortalSession(res, portal, token);
+    req.authUser = { id: 'admin', role: 'admin', name: 'مدیر کل املاک سپنتا', portal, exp: Date.now() + 86400000 };
+    res.json({ user: { id: 'admin', role: 'admin', name: 'مدیر کل املاک سپنتا' } });
   });
 
   app.post('/api/auth/consultant/register', (req, res) => {
     const fullName = sanitizeString(req.body?.fullName, 80);
     const phone = sanitizeString(req.body?.phone, 20);
     const email = sanitizeString(req.body?.email, 120).toLowerCase();
+    const username = sanitizeString(req.body?.username, 32);
     const specialty = sanitizeString(req.body?.specialty, 100) || 'مشاور خرید، فروش و اجاره';
     const licenseCode = sanitizeString(req.body?.licenseCode, 30);
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
@@ -860,14 +1012,22 @@ async function startServer() {
       res.status(400).json({ error: 'ایمیل معتبر وارد کنید.' });
       return;
     }
-    if (password.length < 6 || password.length > 128) {
-      res.status(400).json({ error: 'رمز عبور باید حداقل ۶ کاراکتر باشد.' });
+    if (!/^[a-zA-Z0-9._-]{3,32}$/.test(username)) {
+      res.status(400).json({ error: 'نام کاربری باید ۳ تا ۳۲ نویسه لاتین باشد.' });
+      return;
+    }
+    if (password.length < 12 || password.length > 128) {
+      res.status(400).json({ error: 'رمز عبور باید حداقل ۱۲ کاراکتر باشد.' });
       return;
     }
 
     const db = readDb();
-    if (db.consultants.some((c) => c.email.toLowerCase() === email || c.phone === phone)) {
-      res.status(409).json({ error: 'مشاوری با این ایمیل یا شماره تماس پیش‌تر ثبت‌نام کرده است.' });
+    if (db.consultants.some((c) =>
+      c.email.toLowerCase() === email ||
+      c.phone === phone ||
+      c.username?.toLowerCase() === username.toLowerCase()
+    )) {
+      res.status(409).json({ error: 'ایمیل، شماره تماس یا نام کاربری پیش‌تر ثبت شده است.' });
       return;
     }
 
@@ -876,36 +1036,23 @@ async function startServer() {
       fullName,
       phone,
       email,
+      username,
       specialty,
       licenseCode: licenseCode || `SP-${Math.floor(1200 + Math.random() * 800)}`,
       passwordHash: hashPassword(password),
-      status: 'active',
+      status: 'suspended',
       createdAt: new Date().toISOString(),
     };
 
     db.consultants.unshift(newConsultant);
     writeDb(db);
-
-    const token = signToken({
-      id: newConsultant.id,
-      role: 'consultant',
-      name: newConsultant.fullName,
-    });
-
-    res.status(201).json({
-      token,
-      user: {
-        id: newConsultant.id,
-        role: 'consultant',
-        name: newConsultant.fullName,
-        email: newConsultant.email,
-        phone: newConsultant.phone,
-        specialty: newConsultant.specialty,
-      },
+    res.status(202).json({
+      pendingApproval: true,
+      message: 'درخواست ثبت‌نام شما برای تایید مدیر ارسال شد.',
     });
   });
 
-  app.post('/api/auth/consultant/login', (req, res) => {
+  app.post('/api/auth/consultant/login', (req: AuthenticatedRequest, res) => {
     const identifier = sanitizeString(req.body?.identifier, 120).toLowerCase();
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
 
@@ -916,7 +1063,10 @@ async function startServer() {
 
     const db = readDb();
     const consultant = db.consultants.find(
-      (c) => c.email.toLowerCase() === identifier || c.phone === identifier,
+      (c) =>
+        c.email.toLowerCase() === identifier ||
+        c.phone === identifier ||
+        c.username?.toLowerCase() === identifier,
     );
 
     if (!consultant || !consultant.passwordHash || !verifyPassword(password, consultant.passwordHash)) {
@@ -929,14 +1079,20 @@ async function startServer() {
       return;
     }
 
-    const token = signToken({
-      id: consultant.id,
-      role: 'consultant',
-      name: consultant.fullName,
-    });
-
+    const portal = 'agent';
+    const token = signPortalSession(
+      {
+        id: consultant.id,
+        role: 'consultant',
+        name: consultant.fullName,
+        portal,
+        sessionVersion: consultant.sessionVersion || 0,
+      },
+      getSessionSecret(),
+    );
+    setPortalSession(res, portal, token);
+    req.authUser = { id: consultant.id, role: 'consultant', name: consultant.fullName, portal, exp: Date.now() + 86400000 };
     res.json({
-      token,
       user: {
         id: consultant.id,
         role: 'consultant',
@@ -946,6 +1102,30 @@ async function startServer() {
         specialty: consultant.specialty,
       },
     });
+  });
+
+  app.post('/api/auth/logout', (req: AuthenticatedRequest, res: Response) => {
+    const portal = getRequestPortal(req);
+    if (!portal) {
+      res.status(400).json({ error: 'Portal is not specified.' });
+      return;
+    }
+    const user = extractAuth(req);
+    if (user?.role === 'admin') {
+      const db = readDb();
+      db.adminSessionVersion = (db.adminSessionVersion || 0) + 1;
+      writeDb(db);
+    }
+    if (user?.role === 'consultant') {
+      const db = readDb();
+      const consultant = db.consultants.find((item) => item.id === user.id);
+      if (consultant) {
+        consultant.sessionVersion = (consultant.sessionVersion || 0) + 1;
+        writeDb(db);
+      }
+    }
+    clearPortalSession(res, portal);
+    res.json({ loggedOut: true });
   });
 
   app.get('/api/auth/me', requireAuth, (req: AuthenticatedRequest, res) => {
@@ -1434,6 +1614,30 @@ async function startServer() {
       properties: db.properties,
       consultants: db.consultants.map(stripConsultantPrivate),
       inquiries: db.inquiries,
+      auditLogs: (db.auditLogs || []).slice(0, 500),
+    });
+  });
+
+  app.get('/api/admin/audit-logs', requireAdmin, (_req, res) => {
+    const db = readDb();
+    res.json({ auditLogs: (db.auditLogs || []).slice(0, 500) });
+  });
+
+  app.get('/api/v1/admin/secrets/metadata', requireAdmin, (_req, res) => {
+    const secretMetadata = [
+      { name: 'SESSION_SECRET', purpose: 'Signing host-isolated sessions' },
+      { name: 'ADMIN_PASSCODE', purpose: 'Administrator authentication' },
+      { name: 'CF_API_TOKEN', purpose: 'Legacy server-side D1 integration' },
+      { name: 'R2_ACCESS_KEY_ID', purpose: 'Legacy server-side R2 integration' },
+      { name: 'R2_SECRET_ACCESS_KEY', purpose: 'Legacy server-side R2 integration' },
+    ].map(({ name, purpose }) => ({
+      name,
+      purpose,
+      configured: Boolean((process.env[name] || '').trim()),
+    }));
+    res.json({
+      secrets: secretMetadata,
+      management: 'Configure and rotate secrets through Cloudflare Workers Secrets.',
     });
   });
 
@@ -1645,6 +1849,7 @@ async function startServer() {
       return;
     }
     consultant.status = status;
+    consultant.sessionVersion = (consultant.sessionVersion || 0) + 1;
     writeDb(db);
     res.json({ consultant: stripConsultantPrivate(consultant) });
   });

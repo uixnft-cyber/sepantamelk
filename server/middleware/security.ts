@@ -18,6 +18,15 @@ export function attachRequestContext(
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=()');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://maps.googleapis.com https://maps.gstatic.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://maps.googleapis.com https://places.googleapis.com https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com https://www.google.com https://maps.google.com; worker-src 'self' blob:; upgrade-insecure-requests",
+  );
+  if (process.env.NODE_ENV === 'production' && req.secure) {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
 
   const originalEnd = res.end.bind(res);
   res.end = ((...args: Parameters<Response['end']>) => {
@@ -35,30 +44,35 @@ export function attachRequestContext(
 export function apiCorsPolicy(req: Request, res: Response, next: NextFunction): void {
   const origin = req.headers.origin;
   if (origin) {
-    const hostHeader = (req.headers['x-forwarded-host'] || req.headers.host || '').toString().split(',')[0].trim();
-    const appUrl = (process.env.APP_URL || '').trim();
-    const allowedOrigins = new Set<string>([
+    const developmentOrigins = new Set([
       'http://localhost:3000',
       'http://127.0.0.1:3000',
+      'http://localhost:5173',
+      'http://127.0.0.1:5173',
     ]);
-    if (hostHeader) {
-      allowedOrigins.add(`https://${hostHeader}`);
-      allowedOrigins.add(`http://${hostHeader}`);
-    }
-    if (appUrl) {
-      try {
-        allowedOrigins.add(new URL(appUrl).origin);
-      } catch {
-        // ignore invalid APP_URL
-      }
-    }
+    const hostHeader = (
+      req.headers['x-forwarded-host'] ||
+      req.headers.host ||
+      ''
+    ).toString().split(',')[0].trim().toLowerCase();
+    const host = hostHeader.replace(/:\d+$/, '');
+    const productionHosts = new Set([
+      'sepantamelk.com',
+      'ad.sepantamelk.com',
+      'agent.sepantamelk.com',
+    ]);
+    const sameHostOrigin = productionHosts.has(host) && origin === `https://${host}`;
+    const localHost = host === 'localhost' || host === '127.0.0.1';
 
-    if (allowedOrigins.has(origin)) {
+    if (sameHostOrigin || (localHost && developmentOrigins.has(origin))) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Vary', 'Origin');
       res.setHeader('Access-Control-Allow-Credentials', 'true');
       res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Authorization,Content-Type,X-Request-Id,X-Requested-With');
+      res.setHeader(
+        'Access-Control-Allow-Headers',
+        'Content-Type,X-Request-Id,X-Requested-With,X-CSRF-Token,X-Sepanta-Portal',
+      );
     }
   }
 
@@ -93,11 +107,7 @@ export function createRateLimiter(options: {
   timer.unref?.();
 
   return (req: Request, res: Response, next: NextFunction): void => {
-    const forwarded = req.headers['x-forwarded-for'];
-    const ip =
-      (typeof forwarded === 'string' ? forwarded.split(',')[0].trim() : '') ||
-      req.ip ||
-      'unknown';
+    const ip = req.ip || 'unknown';
     const key = `${ip}:${req.baseUrl || ''}`;
     const now = Date.now();
     const cutoff = now - options.windowMs;

@@ -3,9 +3,10 @@ import { PWAInstallButton } from './PWAInstallButton';
 
 interface FooterProps {
   onNavigate: (path: string) => void;
+  officePhone: string;
 }
 
-export function Footer({ onNavigate }: FooterProps) {
+export function Footer({ onNavigate, officePhone }: FooterProps) {
   const [logoError, setLogoError] = useState(false);
   const linkClass =
     'text-sm text-white/80 hover:text-[#D9A441] transition-colors cursor-pointer whitespace-nowrap';
@@ -18,7 +19,7 @@ export function Footer({ onNavigate }: FooterProps) {
             {!logoError ? (
               <div className="inline-flex items-center bg-[#FFFFFF] px-3 py-1.5 rounded-lg">
                 <img
-                  src="/assets/aistudio/_____a8530f9d.png"
+                  src="/icon.svg"
                   alt="املاک سپنتا"
                   referrerPolicy="no-referrer"
                   onError={() => setLogoError(true)}
@@ -34,6 +35,16 @@ export function Footer({ onNavigate }: FooterProps) {
             <div className="pt-1 text-xs text-white/75 space-y-1.5 leading-relaxed">
               <p>
                 نشانی دفتر مرکزی: اصفهان، خیابان وحید، ابتدای خیابان خاقانی، روبروی خانه نان، ساختمان سپنتا، طبقه همکف
+              </p>
+              <p className="flex flex-wrap items-center gap-1.5">
+                <span>تلفن دفتر:</span>
+                <a
+                  href={`tel:${officePhone}`}
+                  dir="ltr"
+                  className="tabular-nums font-semibold text-[#D9A441] hover:underline"
+                >
+                  {officePhone}
+                </a>
               </p>
               <p className="flex flex-wrap items-center gap-1.5">
                 <span>شماره پشتیبانی تیم املاک سپنتا:</span>

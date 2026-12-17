@@ -46,10 +46,12 @@ export interface ConsultantRecord {
   fullName: string;
   phone: string;
   email: string;
+  username?: string;
   specialty: string;
   licenseCode?: string;
   passwordHash?: string;
   status: ConsultantStatus;
+  sessionVersion?: number;
   createdAt: string;
 }
 
@@ -81,24 +83,39 @@ export interface MediaAssetRecord {
   createdAt: string;
 }
 
+export interface AuditLogRecord {
+  id: string;
+  actorId: string;
+  actorRole: 'admin' | 'consultant' | 'anonymous';
+  action: string;
+  statusCode: number;
+  requestId: string;
+  createdAt: string;
+}
+
 export interface DatabaseSchema {
   adminPasswordHash: string | null;
+  adminSessionVersion?: number;
   consultants: ConsultantRecord[];
   properties: PropertyRecord[];
   inquiries: InquiryRecord[];
   mediaAssets?: MediaAssetRecord[];
+  auditLogs?: AuditLogRecord[];
 }
 
 export interface TokenPayload {
   id: string;
   role: 'admin' | 'consultant';
   name: string;
+  portal: 'admin' | 'agent';
   exp: number;
+  sessionVersion?: number;
 }
 
 export interface AuthenticatedRequest extends Request {
   authUser?: TokenPayload;
   requestId?: string;
+  portalHost?: 'public' | 'admin' | 'agent' | 'development' | 'unknown';
 }
 
 export interface D1ConnectionReport {
