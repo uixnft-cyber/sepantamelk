@@ -1,7 +1,14 @@
 #:schema node_modules/wrangler/config-schema.json
 name = "sepanta-real-estate-api"
+main = "worker/index.ts"
 compatibility_date = "2026-03-01"
 compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+run_worker_first = true
+not_found_handling = "single-page-application"
 
 # Cloudflare D1 Database Binding
 # Replace database_id with your provisioned Cloudflare D1 UUID before deploying via Wrangler

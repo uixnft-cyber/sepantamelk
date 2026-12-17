@@ -45,6 +45,7 @@ export interface ConsultantPublic {
   fullName: string;
   phone: string;
   email: string;
+  username?: string;
   specialty: string;
   licenseCode?: string;
   status: ConsultantStatus;

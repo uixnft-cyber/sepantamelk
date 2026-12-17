@@ -24,10 +24,12 @@ import {
   type PropertyItem,
   type PropertyStatus,
 } from '../types';
-import { apiFetch, formatDateFa, formatNumberFa, formatToman, toPersianDigits } from '../utils/format';
+import { apiFetch, formatDateFa, formatNumberFa, formatToman, generateTotpSecret, toPersianDigits } from '../utils/format';
 import { AdminInfraPanel } from './AdminInfraPanel';
 import { PropertyFormModal } from './PropertyFormModal';
 import { PWAInstallButton } from './PWAInstallButton';
+import { TurnstileChallenge } from './TurnstileChallenge';
+import { WebsiteContentPanel } from './WebsiteContentPanel';
 
 interface AdminPortalProps {
   authUser: AuthUser | null;
@@ -39,7 +41,20 @@ interface AdminPortalProps {
   onPublicDataChanged: () => void;
 }
 
-type AdminTab = 'properties' | 'consultants' | 'inquiries' | 'infra';
+type AdminTab = 'properties' | 'approvals' | 'consultants' | 'inquiries' | 'content' | 'infra';
+
+interface ApprovalRequest {
+  id: string;
+  propertyId: string;
+  revisionId: string | null;
+  status: string;
+  reviewNote: string | null;
+  createdAt: string;
+  title: string;
+  code: string;
+  agentName: string;
+  revision: Record<string, unknown> | null;
+}
 
 export function AdminPortal({
   authUser,
@@ -51,6 +66,17 @@ export function AdminPortal({
   onPublicDataChanged,
 }: AdminPortalProps) {
   const [needsSetup, setNeedsSetup] = useState<boolean | null>(null);
+  const [bootstrapKey, setBootstrapKey] = useState('');
+  const [adminFullName, setAdminFullName] = useState('');
+  const [adminEmail, setAdminEmail] = useState('');
+  const [adminUsername, setAdminUsername] = useState('');
+  const [adminIdentifier, setAdminIdentifier] = useState('');
+  const [adminTotpSecret, setAdminTotpSecret] = useState('');
+  const [adminTotpCode, setAdminTotpCode] = useState('');
+  const [loginTotpCode, setLoginTotpCode] = useState('');
+  const [bootstrapTurnstileToken, setBootstrapTurnstileToken] = useState('');
+  const [loginTurnstileToken, setLoginTurnstileToken] = useState('');
+  const [turnstileGeneration, setTurnstileGeneration] = useState(0);
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [authError, setAuthError] = useState('');
@@ -61,6 +87,8 @@ export function AdminPortal({
   const [properties, setProperties] = useState<PropertyItem[]>([]);
   const [consultants, setConsultants] = useState<ConsultantPublic[]>([]);
   const [inquiries, setInquiries] = useState<InquiryItem[]>([]);
+  const [approvals, setApprovals] = useState<ApprovalRequest[]>([]);
+  const [approvalNote, setApprovalNote] = useState('');
   const [loadingData, setLoadingData] = useState(false);
 
   // Filters
@@ -80,6 +108,8 @@ export function AdminPortal({
   const [feedbackBanner, setFeedbackBanner] = useState('');
 
   const isAdmin = authUser?.role === 'admin' && Boolean(token);
+  const setBootstrapChallenge = useCallback((value: string) => setBootstrapTurnstileToken(value), []);
+  const setLoginChallenge = useCallback((value: string) => setLoginTurnstileToken(value), []);
 
   useEffect(() => {
     if (!quickActionSignal || !isAdmin) return;
@@ -87,6 +117,7 @@ export function AdminPortal({
       setModalState({ open: true, mode: 'create', property: null });
     } else if (
       quickActionSignal.action === 'properties' ||
+      quickActionSignal.action === 'approvals' ||
       quickActionSignal.action === 'consultants' ||
       quickActionSignal.action === 'inquiries'
     ) {
@@ -106,14 +137,18 @@ export function AdminPortal({
     if (!token || authUser?.role !== 'admin') return;
     setLoadingData(true);
     try {
-      const res = await apiFetch<{
-        properties: PropertyItem[];
-        consultants: ConsultantPublic[];
-        inquiries: InquiryItem[];
-      }>('/api/admin/overview', {}, token);
+      const [res, approvalRes] = await Promise.all([
+        apiFetch<{
+          properties: PropertyItem[];
+          consultants: ConsultantPublic[];
+          inquiries: InquiryItem[];
+        }>('/api/admin/overview', {}, token),
+        apiFetch<{ approvals: ApprovalRequest[] }>('/api/admin/approvals', {}, token),
+      ]);
       setProperties(res.properties);
       setConsultants(res.consultants);
       setInquiries(res.inquiries);
+      setApprovals(approvalRes.approvals);
     } catch {
       // handled cleanly
     } finally {
@@ -134,17 +169,35 @@ export function AdminPortal({
       setAuthError('رمز عبور و تکرار آن یکسان نیستند.');
       return;
     }
+    if (!adminTotpSecret || !/^\d{6}$/.test(adminTotpCode)) {
+      setAuthError('ابتدا رمز TOTP را ایجاد و کد شش‌رقمی آن را وارد کنید.');
+      return;
+    }
     setAuthLoading(true);
     try {
-      const res = await apiFetch<{ token: string; user: AuthUser }>('/api/auth/admin/setup', {
+      await apiFetch<{ user: AuthUser }>('/api/auth/admin/bootstrap', {
         method: 'POST',
-        body: JSON.stringify({ password }),
+        headers: { 'X-Admin-Bootstrap-Key': bootstrapKey },
+        body: JSON.stringify({
+          fullName: adminFullName,
+          email: adminEmail,
+          username: adminUsername,
+          password,
+          totpSecret: adminTotpSecret,
+          totpCode: adminTotpCode,
+          turnstileToken: bootstrapTurnstileToken,
+        }),
       });
-      onAuthSuccess(res.user, res.token);
+      setNeedsSetup(false);
+      setPassword('');
+      setConfirmPassword('');
+      setBootstrapKey('');
+      setAuthError('حساب مدیر ایجاد شد. برای ورود، رمز عبور و کد TOTP را وارد کنید.');
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'خطا در تنظیم رمز مدیر کل');
     } finally {
       setAuthLoading(false);
+      setTurnstileGeneration((generation) => generation + 1);
     }
   };
 
@@ -153,15 +206,21 @@ export function AdminPortal({
     setAuthError('');
     setAuthLoading(true);
     try {
-      const res = await apiFetch<{ token: string; user: AuthUser }>('/api/auth/admin/login', {
+      const res = await apiFetch<{ user: AuthUser }>('/api/auth/admin/login', {
         method: 'POST',
-        body: JSON.stringify({ password }),
+        body: JSON.stringify({
+          identifier: adminIdentifier,
+          password,
+          totpCode: loginTotpCode,
+          turnstileToken: loginTurnstileToken,
+        }),
       });
-      onAuthSuccess(res.user, res.token);
+      onAuthSuccess(res.user, 'cookie-session');
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'خطا در ورود مدیر کل');
     } finally {
       setAuthLoading(false);
+      setTurnstileGeneration((generation) => generation + 1);
     }
   };
 
@@ -193,6 +252,31 @@ export function AdminPortal({
       onPublicDataChanged();
     } catch (err) {
       setFeedbackBanner(err instanceof Error ? err.message : 'خطا در تغییر وضعیت');
+    }
+  };
+
+  const handleApprovalDecision = async (
+    approval: ApprovalRequest,
+    status: 'approved' | 'rejected' | 'changes_requested',
+  ) => {
+    if (!token) return;
+    try {
+      await apiFetch(`/api/admin/approvals/${approval.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status, note: approvalNote }),
+      }, token);
+      setApprovalNote('');
+      setFeedbackBanner(
+        status === 'approved'
+          ? 'درخواست ملک تایید و نسخه جدید منتشر شد.'
+          : status === 'rejected'
+            ? 'درخواست ملک رد شد و دلیل برای مشاور ثبت گردید.'
+            : 'درخواست اصلاح برای مشاور ثبت شد.',
+      );
+      await loadOverview();
+      onPublicDataChanged();
+    } catch (err) {
+      setFeedbackBanner(err instanceof Error ? err.message : 'ثبت تصمیم تایید ناموفق بود.');
     }
   };
 
@@ -363,12 +447,100 @@ export function AdminPortal({
             <form onSubmit={handleSetup} className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-[#454545] mb-1.5">
-                  رمز عبور جدید مدیر کل (حداقل ۶ کاراکتر)
+                  کلید راه‌اندازی یک‌باره
                 </label>
                 <input
                   type="password"
                   required
-                  minLength={6}
+                  autoComplete="off"
+                  value={bootstrapKey}
+                  onChange={(e) => setBootstrapKey(e.target.value)}
+                  className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#009F9B]"
+                />
+              </div>
+              <div className="space-y-2">
+                <label className="block text-xs font-semibold text-[#454545]">
+                  احراز هویت دومرحله‌ای (الزامی)
+                </label>
+                {!adminTotpSecret ? (
+                  <button
+                    type="button"
+                    onClick={() => setAdminTotpSecret(generateTotpSecret())}
+                    className="px-3 py-2 text-xs font-semibold text-white bg-[#009F9B] rounded-lg"
+                  >
+                    ایجاد کلید TOTP
+                  </button>
+                ) : (
+                  <>
+                    <p className="rounded-lg bg-white border border-slate-200 p-3 font-mono text-sm break-all select-all">
+                      {adminTotpSecret}
+                    </p>
+                    <p className="text-[11px] text-slate-600">
+                      کلید را به برنامه احراز هویت اضافه کنید، سپس کد فعلی را وارد نمایید.
+                    </p>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      pattern="[0-9]{6}"
+                      maxLength={6}
+                      required
+                      value={adminTotpCode}
+                      onChange={(e) => setAdminTotpCode(e.target.value)}
+                      placeholder="کد شش‌رقمی TOTP"
+                      className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-lg"
+                    />
+                  </>
+                )}
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#454545] mb-1.5">
+                  نام کامل مدیر
+                </label>
+                <input
+                  type="text"
+                  required
+                  minLength={3}
+                  value={adminFullName}
+                  onChange={(e) => setAdminFullName(e.target.value)}
+                  className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#009F9B]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#454545] mb-1.5">
+                  ایمیل مدیر
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={adminEmail}
+                  onChange={(e) => setAdminEmail(e.target.value)}
+                  className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#009F9B]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#454545] mb-1.5">
+                  نام کاربری
+                </label>
+                <input
+                  type="text"
+                  required
+                  minLength={3}
+                  pattern="[a-zA-Z0-9._-]{3,32}"
+                  value={adminUsername}
+                  onChange={(e) => setAdminUsername(e.target.value)}
+                  className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#009F9B]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#454545] mb-1.5">
+                  رمز عبور جدید مدیر کل (حداقل ۱۲ کاراکتر)
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={12}
+                  autoComplete="new-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#009F9B]"
@@ -381,12 +553,14 @@ export function AdminPortal({
                 <input
                   type="password"
                   required
-                  minLength={6}
+                  minLength={12}
+                  autoComplete="new-password"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#009F9B]"
                 />
               </div>
+              <TurnstileChallenge key={`bootstrap-${turnstileGeneration}`} onToken={setBootstrapChallenge} />
               {authError && <p className="text-xs text-red-600 font-semibold">{authError}</p>}
               <button
                 type="submit"
@@ -400,17 +574,50 @@ export function AdminPortal({
             <form onSubmit={handleLogin} className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-[#454545] mb-1.5">
+                  نام کاربری یا ایمیل مدیر کل
+                </label>
+                <input
+                  type="text"
+                  required
+                  autoComplete="username"
+                  value={adminIdentifier}
+                  onChange={(e) => setAdminIdentifier(e.target.value)}
+                  placeholder="نام کاربری یا ایمیل"
+                  className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#009F9B]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#454545] mb-1.5">
                   رمز عبور مدیر کل
                 </label>
                 <input
                   type="password"
                   required
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="رمز عبور مدیریت را وارد کنید"
                   className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#009F9B]"
                 />
               </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#454545] mb-1.5">
+                  کد تایید دومرحله‌ای
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  pattern="[0-9]{6}"
+                  maxLength={6}
+                  required
+                  value={loginTotpCode}
+                  onChange={(e) => setLoginTotpCode(e.target.value)}
+                  placeholder="کد شش‌رقمی"
+                  className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-lg"
+                />
+              </div>
+              <TurnstileChallenge key={`login-${turnstileGeneration}`} onToken={setLoginChallenge} />
               {authError && <p className="text-xs text-red-600 font-semibold">{authError}</p>}
               <button
                 type="submit"
@@ -532,6 +739,17 @@ export function AdminPortal({
         </button>
         <button
           type="button"
+          onClick={() => setActiveTab('approvals')}
+          className={`px-4 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+            activeTab === 'approvals'
+              ? 'bg-[#009F9B] text-white'
+              : 'bg-[#F5F6F6] text-[#454545] hover:bg-slate-200'
+          }`}
+        >
+          مرکز تایید ({formatNumberFa(approvals.filter((approval) => approval.status === 'pending').length)})
+        </button>
+        <button
+          type="button"
           onClick={() => setActiveTab('consultants')}
           className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
             activeTab === 'consultants'
@@ -552,6 +770,17 @@ export function AdminPortal({
           }`}
         >
           درخواست‌های بازدید و مشاوره ({formatNumberFa(inquiries.length)})
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('content')}
+          className={`px-4 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+            activeTab === 'content'
+              ? 'bg-[#009F9B] text-white'
+              : 'bg-[#F5F6F6] text-[#454545] hover:bg-slate-200'
+          }`}
+        >
+          محتوای وب‌سایت
         </button>
         <button
           type="button"
@@ -890,6 +1119,60 @@ export function AdminPortal({
         </div>
       )}
 
+      {activeTab === 'approvals' && (
+        <section className="space-y-3">
+          {approvals.filter((approval) => approval.status === 'pending').length === 0 ? (
+            <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">
+              درخواست تایید بازی وجود ندارد.
+            </div>
+          ) : approvals.filter((approval) => approval.status === 'pending').map((approval) => (
+            <article key={approval.id} className="space-y-3 rounded-xl border border-slate-200 bg-white p-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h3 className="font-bold text-[#454545]">{approval.title} ({approval.code})</h3>
+                  <p className="mt-1 text-xs text-slate-600">
+                    مشاور: {approval.agentName} · {formatDateFa(approval.createdAt)}
+                    {approval.revisionId ? ' · نسخه اصلاح‌شده' : ' · آگهی جدید'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onNavigate(`/property/${approval.propertyId}`)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold"
+                >
+                  <Eye className="h-3.5 w-3.5" /> مشاهده
+                </button>
+              </div>
+              {approval.revision && (
+                <pre className="max-h-48 overflow-auto rounded-lg bg-[#F5F6F6] p-3 text-left text-xs" dir="ltr">
+                  {JSON.stringify(approval.revision, null, 2)}
+                </pre>
+              )}
+              <label className="grid gap-1 text-xs font-semibold text-slate-700">
+                توضیح رد یا اصلاح (اختیاری)
+                <input
+                  value={approvalNote}
+                  onChange={(event) => setApprovalNote(event.target.value)}
+                  maxLength={500}
+                  className="rounded-lg border border-slate-200 px-3 py-2 font-normal"
+                />
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={() => void handleApprovalDecision(approval, 'approved')} className="rounded-lg bg-[#009F9B] px-3 py-2 text-xs font-semibold text-white">
+                  تایید و انتشار
+                </button>
+                <button type="button" onClick={() => void handleApprovalDecision(approval, 'changes_requested')} className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
+                  درخواست اصلاح
+                </button>
+                <button type="button" onClick={() => void handleApprovalDecision(approval, 'rejected')} className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
+                  رد درخواست
+                </button>
+              </div>
+            </article>
+          ))}
+        </section>
+      )}
+
       {/* TAB 3: CLIENT INQUIRIES */}
       {activeTab === 'inquiries' && (
         <div className="space-y-3">
@@ -951,6 +1234,7 @@ export function AdminPortal({
           onNotifyBanner={(msg) => setFeedbackBanner(msg)}
         />
       )}
+      {activeTab === 'content' && <WebsiteContentPanel />}
 
       {/* Admin Direct Create / Edit Property Modal */}
       {modalState.open && token && (

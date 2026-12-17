@@ -17,6 +17,8 @@ import { CATEGORY_LABELS, type AuthUser, type PropertyItem, type PropertyStatus 
 import { apiFetch, formatDateFa, formatNumberFa, formatToman } from '../utils/format';
 import { PropertyFormModal } from './PropertyFormModal';
 import { PWAInstallButton } from './PWAInstallButton';
+import { TurnstileChallenge } from './TurnstileChallenge';
+import { AgentWorkspacePanel } from './AgentWorkspacePanel';
 
 interface ConsultantPortalProps {
   authUser: AuthUser | null;
@@ -45,6 +47,7 @@ export function ConsultantPortal({
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
+  const [username, setUsername] = useState('');
   const [specialty, setSpecialty] = useState('خرید، فروش و اجاره مسکونی');
   const [licenseCode, setLicenseCode] = useState('');
   const [regPassword, setRegPassword] = useState('');
@@ -64,16 +67,23 @@ export function ConsultantPortal({
   }>({ open: false, mode: 'create', property: null });
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState('');
+  const [dashboardTab, setDashboardTab] = useState<'properties' | 'business'>('properties');
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileGeneration, setTurnstileGeneration] = useState(0);
+  const setChallengeToken = useCallback((value: string) => setTurnstileToken(value), []);
 
   const isConsultant = authUser?.role === 'consultant' && Boolean(token);
 
   useEffect(() => {
     if (!quickActionSignal || !isConsultant) return;
     if (quickActionSignal.action === 'add') {
+      setDashboardTab('properties');
       setModalState({ open: true, mode: 'create', property: null });
     } else if (quickActionSignal.action === 'all') {
+      setDashboardTab('properties');
       setStatusFilter('all');
     } else if (quickActionSignal.action === 'approved') {
+      setDashboardTab('properties');
       setStatusFilter('approved');
     }
   }, [quickActionSignal, isConsultant]);
@@ -106,15 +116,16 @@ export function ConsultantPortal({
     setAuthError('');
     setAuthLoading(true);
     try {
-      const res = await apiFetch<{ token: string; user: AuthUser }>('/api/auth/consultant/login', {
+      const res = await apiFetch<{ user: AuthUser }>('/api/auth/consultant/login', {
         method: 'POST',
-        body: JSON.stringify({ identifier, password: loginPassword }),
+        body: JSON.stringify({ identifier, password: loginPassword, turnstileToken }),
       });
-      onAuthSuccess(res.user, res.token);
+      onAuthSuccess(res.user, 'cookie-session');
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'خطا در ورود به پنل مشاور');
     } finally {
       setAuthLoading(false);
+      setTurnstileGeneration((generation) => generation + 1);
     }
   };
 
@@ -123,7 +134,7 @@ export function ConsultantPortal({
     setAuthError('');
     setAuthLoading(true);
     try {
-      const res = await apiFetch<{ token: string; user: AuthUser }>(
+      const res = await apiFetch<{ pendingApproval: boolean; message: string }>(
         '/api/auth/consultant/register',
         {
           method: 'POST',
@@ -131,17 +142,20 @@ export function ConsultantPortal({
             fullName,
             phone,
             email,
+            username,
             specialty,
             licenseCode,
             password: regPassword,
+            turnstileToken,
           }),
         },
       );
-      onAuthSuccess(res.user, res.token);
+      setAuthError(res.message);
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'خطا در ثبت‌نام مشاور');
     } finally {
       setAuthLoading(false);
+      setTurnstileGeneration((generation) => generation + 1);
     }
   };
 
@@ -304,7 +318,7 @@ export function ConsultantPortal({
             <form onSubmit={handleLogin} className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-[#454545] mb-1.5">
-                  ایمیل یا شماره موبایل
+                  نام کاربری یا ایمیل
                 </label>
                 <input
                   type="text"
@@ -328,6 +342,7 @@ export function ConsultantPortal({
                 />
               </div>
 
+              <TurnstileChallenge key={`agent-login-${turnstileGeneration}`} onToken={setChallengeToken} />
               {authError && <p className="text-xs text-red-600 font-semibold">{authError}</p>}
 
               <button
@@ -365,6 +380,22 @@ export function ConsultantPortal({
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="09120000000"
                     className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#009F9B] tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#454545] mb-1.5">
+                    نام کاربری *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    minLength={3}
+                    maxLength={32}
+                    pattern="[a-zA-Z0-9._-]{3,32}"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    placeholder="۳ تا ۳۲ نویسه لاتین"
+                    className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#009F9B]"
                   />
                 </div>
               </div>
@@ -409,19 +440,20 @@ export function ConsultantPortal({
 
               <div>
                 <label className="block text-xs font-semibold text-[#454545] mb-1.5">
-                  رمز عبور (حداقل ۶ کاراکتر) *
+                  رمز عبور (حداقل ۱۲ کاراکتر) *
                 </label>
                 <input
                   type="password"
                   required
-                  minLength={6}
+                  minLength={12}
                   value={regPassword}
                   onChange={(e) => setRegPassword(e.target.value)}
-                  placeholder="حداقل ۶ کاراکتر"
+                  placeholder="حداقل ۱۲ کاراکتر"
                   className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#009F9B]"
                 />
               </div>
 
+              <TurnstileChallenge key={`agent-register-${turnstileGeneration}`} onToken={setChallengeToken} />
               {authError && <p className="text-xs text-red-600 font-semibold">{authError}</p>}
 
               <button
@@ -519,6 +551,27 @@ export function ConsultantPortal({
         </div>
       </div>
 
+      <nav className="flex flex-wrap gap-2" aria-label="بخش‌های کارتابل مشاور">
+        <button
+          type="button"
+          onClick={() => setDashboardTab('properties')}
+          className={`rounded-lg px-4 py-2 text-xs font-semibold ${dashboardTab === 'properties' ? 'bg-[#009F9B] text-white' : 'bg-[#F5F6F6] text-[#454545]'}`}
+        >
+          فایل‌های ملکی
+        </button>
+        <button
+          type="button"
+          onClick={() => setDashboardTab('business')}
+          className={`rounded-lg px-4 py-2 text-xs font-semibold ${dashboardTab === 'business' ? 'bg-[#009F9B] text-white' : 'bg-[#F5F6F6] text-[#454545]'}`}
+        >
+          مشتریان، قرارها و گزارش‌ها
+        </button>
+      </nav>
+
+      {dashboardTab === 'business' && token && <AgentWorkspacePanel token={token} />}
+
+      {dashboardTab === 'properties' && (
+        <>
       {/* Filter & Search Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center flex-wrap gap-1.5 bg-[#F5F6F6] p-1 rounded-lg border border-slate-200">
@@ -722,6 +775,8 @@ export function ConsultantPortal({
             </table>
           </div>
         </div>
+      )}
+        </>
       )}
 
       {/* Property Upload / Edit Modal */}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AboutPage } from './components/AboutPage';
 import { AdminPortal } from './components/AdminPortal';
+import { AgentAccountActions } from './components/AgentAccountActions';
 import { AppBottomNav } from './components/AppBottomNav';
 import { BlogPage } from './components/BlogPage';
 import { CategoryPage } from './components/CategoryPage';
@@ -19,14 +20,28 @@ function normalizePath(rawPath: string): string {
   return clean || '/';
 }
 
+const hostname = window.location.hostname.toLowerCase();
+const adminHost = hostname === 'ad.sepantamelk.com';
+const agentHost = hostname === 'agent.sepantamelk.com';
+const publicHost = hostname === 'sepantamelk.com';
+const developmentHost = hostname === 'localhost' || hostname === '127.0.0.1';
+const knownHost = adminHost || agentHost || publicHost || developmentHost;
+const COOKIE_SESSION_MARKER = 'cookie-session';
+const DEFAULT_OFFICE_PHONE = '03131301095';
+
 export default function App() {
   const [currentPath, setCurrentPath] = useState<string>(() =>
-    normalizePath(window.location.pathname),
+    adminHost
+      ? '/admin'
+      : agentHost
+        ? '/consultant'
+        : normalizePath(window.location.pathname),
   );
   const [properties, setProperties] = useState<PropertyItem[]>([]);
   const [loadingProperties, setLoadingProperties] = useState(true);
+  const [officePhone, setOfficePhone] = useState(DEFAULT_OFFICE_PHONE);
 
-  // In-memory session state (secure SPA Bearer token)
+  // The marker is UI state only; the credential remains in an HttpOnly cookie.
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [token, setToken] = useState<string | null>(null);
 
@@ -94,6 +109,27 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
+  useEffect(() => {
+    const shouldRestoreSession =
+      adminHost ||
+      agentHost ||
+      (developmentHost && (currentPath === '/admin' || currentPath === '/consultant'));
+    if (!shouldRestoreSession) return;
+
+    apiFetch<{ user: AuthUser }>('/api/auth/me')
+      .then(({ user }) => {
+        const expectedRole = adminHost || currentPath === '/admin' ? 'admin' : 'consultant';
+        if (user.role === expectedRole) {
+          setAuthUser(user);
+          setToken(COOKIE_SESSION_MARKER);
+        }
+      })
+      .catch(() => {
+        setAuthUser(null);
+        setToken(null);
+      });
+  }, [currentPath]);
+
   const loadPublicProperties = useCallback(async () => {
     setLoadingProperties(true);
     try {
@@ -110,40 +146,75 @@ export default function App() {
     loadPublicProperties();
   }, [loadPublicProperties]);
 
-  const handleAuthSuccess = (user: AuthUser, newToken: string) => {
+  useEffect(() => {
+    let active = true;
+    apiFetch<{ sections?: Array<{ key: string; content: unknown }> }>('/api/cms/homepage')
+      .then(({ sections }) => {
+        const content = sections?.find((section) => section.key === 'officeContact')?.content;
+        if (!active || !content || typeof content !== 'object') return;
+        const phone = (content as Record<string, unknown>).officePhone;
+        if (typeof phone === 'string' && /^\+?[0-9]{7,20}$/.test(phone)) setOfficePhone(phone);
+      })
+      .catch((cause: unknown) => {
+        console.error('Unable to load published office contact content.', cause);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleAuthSuccess = (user: AuthUser, _sessionMarker: string) => {
     setAuthUser(user);
-    setToken(newToken);
+    setToken(COOKIE_SESSION_MARKER);
   };
 
-  const handleLogout = () => {
-    setAuthUser(null);
-    setToken(null);
+  const handleLogout = async () => {
+    try {
+      await apiFetch('/api/auth/logout', { method: 'POST' });
+    } catch (error) {
+      notify(
+        'خروج از سرور کامل نشد',
+        error instanceof Error ? error.message : 'لطفاً دوباره تلاش کنید.',
+      );
+    } finally {
+      setAuthUser(null);
+      setToken(null);
+    }
   };
 
   const renderPage = () => {
-    if (currentPath === '/about') {
+    if (!knownHost || (publicHost && (currentPath === '/admin' || currentPath === '/consultant'))) {
       return (
-        <AboutPage
-          totalApprovedCount={properties.length}
+        <div className="mx-auto max-w-xl px-6 py-24 text-center" role="status">
+          <h1 className="text-xl font-bold">این درگاه روی این دامنه در دسترس نیست.</h1>
+          <p className="mt-3 text-sm text-slate-600">
+            برای ورود به پنل‌های مدیریتی از دامنه اختصاصی همان پنل استفاده کنید.
+          </p>
+        </div>
+      );
+    }
+
+    if (adminHost) {
+      return (
+        <AdminPortal
+          authUser={authUser}
+          token={token}
+          quickActionSignal={quickActionSignal}
+          onAuthSuccess={handleAuthSuccess}
+          onLogout={handleLogout}
           onNavigate={navigate}
+          onPublicDataChanged={loadPublicProperties}
         />
       );
     }
 
-    if (currentPath === '/contact') {
-      return <ContactPage onNavigate={navigate} onNotify={notify} />;
-    }
-
-    if (currentPath === '/blog') {
-      return <BlogPage onNavigate={navigate} />;
-    }
-
-    if (currentPath.startsWith('/blog/')) {
-      const slug = decodeURIComponent(currentPath.replace('/blog/', '').trim());
-      return <BlogPage selectedSlug={slug} onNavigate={navigate} />;
-    }
-
-    if (currentPath === '/consultant') {
+    if (agentHost) {
+      if (currentPath === '/verify-email') {
+        return <AgentAccountActions mode="verify-email" onNavigate={navigate} />;
+      }
+      if (currentPath === '/reset-password') {
+        return <AgentAccountActions mode="reset-password" onNavigate={navigate} />;
+      }
       return (
         <ConsultantPortal
           authUser={authUser}
@@ -157,7 +228,43 @@ export default function App() {
       );
     }
 
-    if (currentPath === '/admin') {
+    if (currentPath === '/about') {
+      return (
+        <AboutPage
+          onNavigate={navigate}
+          officePhone={officePhone}
+        />
+      );
+    }
+
+    if (currentPath === '/contact') {
+      return <ContactPage onNavigate={navigate} onNotify={notify} officePhone={officePhone} />;
+    }
+
+    if (currentPath === '/blog') {
+      return <BlogPage onNavigate={navigate} />;
+    }
+
+    if (currentPath.startsWith('/blog/')) {
+      const slug = decodeURIComponent(currentPath.replace('/blog/', '').trim());
+      return <BlogPage selectedSlug={slug} onNavigate={navigate} />;
+    }
+
+    if (developmentHost && currentPath === '/consultant') {
+      return (
+        <ConsultantPortal
+          authUser={authUser}
+          token={token}
+          quickActionSignal={quickActionSignal}
+          onAuthSuccess={handleAuthSuccess}
+          onLogout={handleLogout}
+          onNavigate={navigate}
+          onPublicDataChanged={loadPublicProperties}
+        />
+      );
+    }
+
+    if (developmentHost && currentPath === '/admin') {
       return (
         <AdminPortal
           authUser={authUser}
@@ -222,7 +329,7 @@ export default function App() {
           <span>
             Google Maps Platform quota reached. If you are the app owner, visit{' '}
             <a
-              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              href="https://developers.google.com/maps/documentation/javascript/error-messages#over_quota"
               target="_blank"
               rel="noopener noreferrer"
               className="underline font-semibold text-amber-950 hover:text-amber-800"
@@ -233,24 +340,31 @@ export default function App() {
           </span>
         </div>
       )}
-      <Header
-        currentPath={currentPath}
-        onNavigate={navigate}
-        authUser={authUser}
-        theme={theme}
-        onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
-      />
+      {!adminHost && !agentHost && (
+        <Header
+          currentPath={currentPath}
+          onNavigate={navigate}
+          authUser={authUser}
+          theme={theme}
+          onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+          officePhone={officePhone}
+        />
+      )}
       <ToastNotification toast={toast} onDismiss={() => setToast(null)} />
       <main className="flex-1">{renderPage()}</main>
-      <Footer onNavigate={navigate} />
-      <AppBottomNav
-        currentPath={currentPath}
-        authUser={authUser}
-        onNavigate={navigate}
-        onQuickAction={(action) =>
-          setQuickActionSignal((prev) => ({ action, seq: (prev?.seq ?? 0) + 1 }))
-        }
-      />
+      {!adminHost && !agentHost && (
+        <>
+          <Footer onNavigate={navigate} officePhone={officePhone} />
+          <AppBottomNav
+            currentPath={currentPath}
+            authUser={authUser}
+            onNavigate={navigate}
+            onQuickAction={(action) =>
+              setQuickActionSignal((prev) => ({ action, seq: (prev?.seq ?? 0) + 1 }))
+            }
+          />
+        </>
+      )}
     </div>
   );
 }

@@ -3,6 +3,24 @@ export function toPersianDigits(input: string | number): string {
   return String(input).replace(/\d/g, (d) => persianDigits[Number(d)]);
 }
 
+export function generateTotpSecret(): string {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  const bytes = crypto.getRandomValues(new Uint8Array(20));
+  let buffer = 0;
+  let bits = 0;
+  let secret = '';
+  for (const byte of bytes) {
+    buffer = (buffer << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      secret += alphabet[(buffer >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) secret += alphabet[(buffer << (5 - bits)) & 31];
+  return secret;
+}
+
 export function formatNumberFa(num: number): string {
   if (!Number.isFinite(num)) return '۰';
   return toPersianDigits(new Intl.NumberFormat('en-US').format(Math.round(num)));
@@ -46,14 +64,46 @@ export async function apiFetch<T>(
   token?: string | null,
 ): Promise<T> {
   const headers = new Headers(options.headers);
+  const requestUrl = new URL(url, window.location.origin);
+  const adminRoute = /^\/api\/(?:v1\/)?admin\//.test(requestUrl.pathname) ||
+    requestUrl.pathname.startsWith('/api/auth/admin/');
+  const agentRoute = requestUrl.pathname.startsWith('/api/consultant/') ||
+    requestUrl.pathname.startsWith('/api/auth/consultant/');
+  const portal =
+    window.location.hostname === 'ad.sepantamelk.com' || adminRoute
+      ? 'admin'
+      : window.location.hostname === 'agent.sepantamelk.com' || agentRoute
+        ? 'agent'
+        : window.location.pathname === '/admin'
+          ? 'admin'
+          : window.location.pathname === '/consultant'
+            ? 'agent'
+            : null;
   if (!headers.has('Content-Type') && options.body) {
     headers.set('Content-Type', 'application/json');
   }
   if (token) {
-    headers.set('Authorization', `Bearer ${token}`);
+    headers.delete('Authorization');
+  }
+  if (portal) {
+    headers.set('X-Sepanta-Portal', portal);
+    if (!['GET', 'HEAD', 'OPTIONS'].includes((options.method || 'GET').toUpperCase())) {
+      const csrfCookieName =
+        window.location.protocol === 'https:'
+          ? `__Host-sepanta_${portal}_csrf`
+          : `sepanta_${portal}_csrf`;
+      const csrfCookie = document.cookie
+        .split(';')
+        .map((item) => item.trim())
+        .find((item) => item.startsWith(`${csrfCookieName}=`));
+      if (csrfCookie) {
+        headers.set('X-CSRF-Token', csrfCookie.slice(csrfCookieName.length + 1));
+      }
+    }
   }
   const response = await fetch(url, {
     ...options,
+    credentials: 'same-origin',
     headers,
   });
   const data = await response.json().catch(() => ({}));

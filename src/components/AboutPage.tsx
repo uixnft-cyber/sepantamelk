@@ -1,125 +1,163 @@
-import { Award, Building2, CheckCircle2, ShieldCheck, Users } from 'lucide-react';
-import { formatNumberFa } from '../utils/format';
+import { useEffect, useState } from 'react';
+import { ArrowLeft } from 'lucide-react';
+import { apiFetch } from '../utils/format';
 
-interface AboutPageProps {
-  totalApprovedCount: number;
-  onNavigate: (path: string) => void;
+const FIRST_IMAGE = '/about-us/1c9f94b4-b179-4215-b601-211af704e202.jpeg';
+const SECOND_IMAGE = '/about-us/6a0c12a7-049c-4736-963b-c01829baf9ad.jpeg';
+
+interface AboutSection {
+  key: 'intro' | 'services';
+  title: string;
+  paragraph1: string;
+  paragraph2: string;
+  image: string;
+  sortOrder: number;
 }
 
-export function AboutPage({ totalApprovedCount, onNavigate }: AboutPageProps) {
+const DEFAULT_SECTIONS: AboutSection[] = [
+  {
+    key: 'intro',
+    title: 'درباره املاک سپنتا',
+    paragraph1:
+      'املاک سپنتا با تمرکز بر ارائه خدمات تخصصی در حوزه خرید، فروش و اجاره املاک، تلاش می‌کند تجربه‌ای مطمئن، شفاف و حرفه‌ای برای مشتریان فراهم کند.',
+    paragraph2:
+      'ما با شناخت بازار املاک و توجه به نیازهای هر مشتری، اطلاعات و گزینه‌های مرتبط را در اختیار او قرار می‌دهیم تا مسیر انتخاب و انجام معامله روشن‌تر و هدفمندتر باشد.',
+    image: FIRST_IMAGE,
+    sortOrder: 0,
+  },
+  {
+    key: 'services',
+    title: 'خدمات ملکی، متناسب با نیاز شما',
+    paragraph1:
+      'خدمات ما زمینه‌های خرید و فروش ملک، اجاره مسکونی و امور املاک تجاری را در بر می‌گیرد. همچنین برای بررسی گزینه‌ها و تصمیم‌گیری آگاهانه، مشاوره ملکی ارائه می‌کنیم.',
+    paragraph2:
+      'ثبت، معرفی و بازاریابی فایل‌های ملکی، پشتیبانی مشتریان در مسیر پیگیری و هماهنگی، و ارائه خدمات حرفه‌ای مدیریت ملک نیز بخشی از خدمات قابل ارائه املاک سپنتاست.',
+    image: SECOND_IMAGE,
+    sortOrder: 1,
+  },
+];
+
+function isAboutSection(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== 'object') return false;
+  const section = value as Record<string, unknown>;
   return (
-    <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-14">
-      {/* Header & Proposition */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
-        <div className="lg:col-span-7 bg-[#F5F6F6] border border-[#D9A441]/40 rounded-2xl p-8 sm:p-10 flex flex-col justify-between space-y-6">
-          <div className="space-y-4">
-            <p className="text-xs font-semibold text-[#007E7A]">درباره مجموعه مهندسی و معاملاتی</p>
-            <h1 className="text-3xl sm:text-4xl font-extrabold text-[#454545] leading-tight">
-              املاک سپنتا؛ مرجع تخصصی معاملات امن و شفاف ملکی
-            </h1>
-            <p className="text-sm sm:text-base text-[#454545]/80 leading-relaxed">
-              گروه مشاوران املاک سپنتا با تکیه بر کارشناسان مجرب مناطق، بخش حقوقی مستقل و ارزیابی یکپارچه فایل‌ها، بستری مطمئن برای خرید، فروش، رهن و اجاره، زمین و مستغلات تجاری ایجاد کرده است.
-            </p>
-            <p className="text-sm text-[#454545]/75 leading-relaxed">
-              در ساختار کاری سپنتا هیچ فایلی بدون بررسی اولیه و استعلام دقیق مدارک منتشر نمی‌شود. این رویکرد سبب می‌شود خریداران و سرمایه‌گذاران تنها با فایل‌های واقعی، قیمت‌گذاری کارشناسی و مدارک معتبر روبرو شوند.
-            </p>
-          </div>
+    typeof section.title === 'string' &&
+    typeof section.paragraph1 === 'string' &&
+    typeof section.paragraph2 === 'string' &&
+    typeof section.image === 'string' &&
+    (section.image.startsWith('/about-us/') ||
+      /^\/api\/v1\/media\/file\/[a-zA-Z0-9._-]+$/.test(section.image))
+  );
+}
 
-          <div className="pt-4 border-t border-slate-200 flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={() => onNavigate('/sale')}
-              className="px-5 py-2.5 text-xs font-semibold text-white bg-[#009F9B] rounded-lg hover:bg-[#007E7A] transition-colors cursor-pointer"
-            >
-              مشاهده فایل‌های تاییدشده
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('/contact')}
-              className="px-5 py-2.5 text-xs font-semibold text-[#454545] bg-white border border-slate-200 rounded-lg hover:border-[#009F9B] hover:text-[#007E7A] transition-colors cursor-pointer"
-            >
-              تماس با دفتر مرکزی
-            </button>
-          </div>
-        </div>
+interface AboutPageProps {
+  onNavigate: (path: string) => void;
+  officePhone: string;
+}
 
-        <div className="lg:col-span-5 rounded-2xl overflow-hidden border border-[#D9A441]/30 bg-[#F5F6F6]">
-          <img
-            src="/src/assets/images/property_commercial_office_1797409350017.jpg"
-            alt="ساختمان اداری و دفتر مرکزی املاک سپنتا"
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-cover min-h-[300px]"
-          />
-        </div>
-      </section>
+export function AboutPage({ onNavigate, officePhone }: AboutPageProps) {
+  const [sections, setSections] = useState(DEFAULT_SECTIONS);
+  const [pageHidden, setPageHidden] = useState(false);
 
-      {/* Key Metrics */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-[#F5F6F6] border border-slate-200 rounded-xl p-6 space-y-2">
-          <Building2 className="w-5 h-5 text-[#D9A441]" />
-          <span className="block text-2xl font-extrabold text-[#454545] tabular-nums">
-            {formatNumberFa(totalApprovedCount)}
-          </span>
-          <span className="block text-xs text-[#454545]/70">فایل فعال تاییدشده در سامانه</span>
-        </div>
-        <div className="bg-[#F5F6F6] border border-slate-200 rounded-xl p-6 space-y-2">
-          <ShieldCheck className="w-5 h-5 text-[#D9A441]" />
-          <span className="block text-2xl font-extrabold text-[#454545] tabular-nums">۱۰۰٪</span>
-          <span className="block text-xs text-[#454545]/70">استعلام و کارشناسی پیش از انتشار</span>
-        </div>
-        <div className="bg-[#F5F6F6] border border-slate-200 rounded-xl p-6 space-y-2">
-          <Users className="w-5 h-5 text-[#D9A441]" />
-          <span className="block text-2xl font-extrabold text-[#454545] tabular-nums">۴ بخش</span>
-          <span className="block text-xs text-[#454545]/70">فروش، اجاره، زمین و تجاری</span>
-        </div>
-        <div className="bg-[#F5F6F6] border border-slate-200 rounded-xl p-6 space-y-2">
-          <Award className="w-5 h-5 text-[#D9A441]" />
-          <span className="block text-2xl font-extrabold text-[#454545] tabular-nums">۱۴ سال</span>
-          <span className="block text-xs text-[#454545]/70">تجربه تخصصی معاملات کلان</span>
-        </div>
-      </section>
+  useEffect(() => {
+    let active = true;
+    apiFetch<{
+      pageStatus?: string;
+      sections?: Array<{ key: string; content: unknown; sortOrder?: number }>;
+    }>('/api/cms/about')
+      .then(({ pageStatus, sections: published }) => {
+        if (!active) return;
+        if (pageStatus === 'hidden') {
+          setPageHidden(true);
+          setSections([]);
+          return;
+        }
+        if (!published?.length) return;
+        const nextSections = DEFAULT_SECTIONS.map((fallback) => {
+          const item = published.find((section) => section.key === fallback.key);
+          if (!item || !isAboutSection(item.content)) return fallback;
+          const content = item.content;
+          return {
+            key: fallback.key,
+            title: content.title as string,
+            paragraph1: content.paragraph1 as string,
+            paragraph2: content.paragraph2 as string,
+            image: content.image as string,
+            sortOrder: typeof item.sortOrder === 'number' && Number.isInteger(item.sortOrder)
+              ? item.sortOrder
+              : fallback.sortOrder,
+          };
+        }).filter((section) => {
+          const item = published.find((candidate) => candidate.key === section.key);
+          const content = item?.content as Record<string, unknown> | undefined;
+          return item ? content?.visible !== false : true;
+        });
+        setSections(nextSections.sort((left, right) => left.sortOrder - right.sortOrder));
+      })
+      .catch((cause: unknown) => {
+        console.error('Unable to load published About content.', cause);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
-      {/* Core Standards */}
-      <section className="space-y-6">
-        <div className="border-b border-slate-200 pb-4">
-          <h2 className="text-2xl font-extrabold text-[#454545]">ارزش‌ها و استانداردهای کاری سپنتا</h2>
-          <p className="text-sm text-[#454545]/70 mt-1">
-            فرآیند شفاف از لحظه ثبت فایل توسط مشاور تا تنظیم مبایعه‌نامه و انتقال سند
-          </p>
-        </div>
+  if (pageHidden) {
+    return <p className="mx-auto max-w-[1180px] px-4 py-20 text-center text-[#596461]">این صفحه در حال حاضر در دسترس نیست.</p>;
+  }
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="bg-[#F5F6F6] border border-slate-200 rounded-xl p-6 space-y-3">
-            <div className="flex items-center gap-2 text-[#007E7A] font-bold text-sm">
-              <CheckCircle2 className="w-4 h-4 text-[#D9A441]" />
-              <span>۰۱. استعلام ثبتی و حقوقی دقیق</span>
+  return (
+    <div className="mx-auto max-w-[1180px] space-y-16 px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
+      {sections.map((section) => {
+        const imageOnLeft = section.key === 'intro';
+        return (
+          <section
+            key={section.key}
+            className="grid items-center gap-8 md:grid-cols-2 md:gap-12 lg:gap-16"
+          >
+            <div className={imageOnLeft ? 'md:order-1' : 'md:order-2'}>
+              <img
+                src={section.image}
+                alt={section.title}
+                className="aspect-square w-full rounded-[28px] object-cover shadow-[0_24px_70px_-35px_rgba(27,45,43,0.5)]"
+              />
             </div>
-            <p className="text-xs text-[#454545]/80 leading-relaxed">
-              بررسی اصالت سند، وضعیت رهن یا بازداشت و انطباق مشخصات فنی پیش از انعقاد قرارداد در حضور کارشناس حقوقی.
-            </p>
-          </div>
-
-          <div className="bg-[#F5F6F6] border border-slate-200 rounded-xl p-6 space-y-3">
-            <div className="flex items-center gap-2 text-[#007E7A] font-bold text-sm">
-              <CheckCircle2 className="w-4 h-4 text-[#D9A441]" />
-              <span>۰۲. شبکه مشاوران اختصاصی مناطق</span>
+            <div className={imageOnLeft ? 'md:order-2' : 'md:order-1'}>
+              <p className="text-sm font-semibold tracking-wide text-[#9A762F]">
+                املاک سپنتا · همراه انتخاب شما
+              </p>
+              <h1 className="mt-3 text-3xl font-bold leading-tight text-[#263532] sm:text-4xl">
+                {section.title}
+              </h1>
+              <p className="mt-6 whitespace-pre-line text-base leading-8 text-[#596461]">
+                {section.paragraph1}
+              </p>
+              <p className="mt-4 whitespace-pre-line text-base leading-8 text-[#596461]">
+                {section.paragraph2}
+              </p>
+              {section.key === 'services' && (
+                <a
+                  href={`tel:${officePhone}`}
+                  dir="ltr"
+                  className="mt-7 inline-flex items-center gap-2 rounded-full bg-[#1D5A50] px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#16473F]"
+                >
+                  تماس با دفتر: {officePhone}
+                  <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                </a>
+              )}
             </div>
-            <p className="text-xs text-[#454545]/80 leading-relaxed">
-              هر مشاور در پنل اختصاصی خود فایل‌های منطقه تخصصی را با جزئیات کامل، متراژ و تصاویر واقعی ثبت و به‌روزرسانی می‌کند.
-            </p>
-          </div>
-
-          <div className="bg-[#F5F6F6] border border-slate-200 rounded-xl p-6 space-y-3">
-            <div className="flex items-center gap-2 text-[#007E7A] font-bold text-sm">
-              <CheckCircle2 className="w-4 h-4 text-[#D9A441]" />
-              <span>۰۳. ارزیابی دقیق قیمت و صحت مدارک</span>
-            </div>
-            <p className="text-xs text-[#454545]/80 leading-relaxed">
-              تایید نهایی قیمت‌گذاری کارشناسی و اصالت مشخصات هر فایل پیش از انتشار انجام می‌شود تا تنها گزینه‌های واقعی روی سایت قرار گیرند.
-            </p>
-          </div>
-        </div>
-      </section>
+          </section>
+        );
+      })}
+      <div className="flex justify-center border-t border-[#D9A441]/30 pt-8">
+        <button
+          type="button"
+          onClick={() => onNavigate('/contact')}
+          className="rounded-full border border-[#1D5A50] px-6 py-3 text-sm font-semibold text-[#1D5A50] transition-colors hover:bg-[#1D5A50] hover:text-white"
+        >
+          ارتباط با املاک سپنتا
+        </button>
+      </div>
     </div>
   );
 }
