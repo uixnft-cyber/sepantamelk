@@ -393,6 +393,25 @@ test('password recovery reports unavailable when email delivery is not configure
   assert.equal(queries.some((query) => query.includes('FROM users')), false);
 });
 
+test('password recovery rejects malformed email addresses', async () => {
+  const response = await worker.fetch(
+    new Request('https://agent.sepantamelk.com/api/auth/password-reset/request', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://agent.sepantamelk.com',
+      },
+      body: JSON.stringify({ email: 'not-an-email' }),
+    }),
+    fakeEnv(),
+  );
+  const body = await response.json() as { accepted?: boolean; error?: string };
+
+  assert.equal(response.status, 400);
+  assert.equal(body.accepted, undefined);
+  assert.match(body.error || '', /valid email/i);
+});
+
 test('password recovery does not report success when email delivery fails', async () => {
   const env = {
     ...fakeEnv(),

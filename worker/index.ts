@@ -1780,26 +1780,25 @@ async function handleApi(request: Request, env: Env, portal: Portal, requestId: 
 
   if (pathname === '/api/auth/password-reset/request' && request.method === 'POST') {
     if (portal !== 'agent') return error('Password recovery is only available on the agent portal.', 403);
-    if (!env.EMAIL_API_KEY || !env.EMAIL_FROM) return error('Password recovery is not configured.', 503);
     const body = await readJsonBody<Record<string, unknown>>(request);
     const email = normalizeText(body?.email, 254).toLowerCase();
-    if (validEmail(email)) {
-      const user = await env.DB.prepare(
-        `SELECT id FROM users WHERE lower(email)=? AND role='agent' AND status='active' AND email_verified=1`,
-      ).bind(email).first<{ id: string }>();
-      if (user) {
-        const token = encodeBase64Url(crypto.getRandomValues(new Uint8Array(32)));
-        const now = new Date().toISOString();
-        await env.DB.prepare(
-          `INSERT INTO password_reset_tokens (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)`,
-        ).bind(await digestToken(token), user.id, new Date(Date.now() + 30 * 60 * 1000).toISOString(), now).run();
-        await sendEmail(
-          env,
-          email,
-          'بازیابی رمز عبور املاک سپنتا',
-          `برای تعیین رمز جدید، این لینک ۳۰ دقیقه‌ای را باز کنید: https://agent.sepantamelk.com/reset-password?token=${encodeURIComponent(token)}`,
-        );
-      }
+    if (!validEmail(email)) return error('A valid email address is required.', 400);
+    if (!env.EMAIL_API_KEY || !env.EMAIL_FROM) return error('Password recovery is not configured.', 503);
+    const user = await env.DB.prepare(
+      `SELECT id FROM users WHERE lower(email)=? AND role='agent' AND status='active' AND email_verified=1`,
+    ).bind(email).first<{ id: string }>();
+    if (user) {
+      const token = encodeBase64Url(crypto.getRandomValues(new Uint8Array(32)));
+      const now = new Date().toISOString();
+      await env.DB.prepare(
+        `INSERT INTO password_reset_tokens (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)`,
+      ).bind(await digestToken(token), user.id, new Date(Date.now() + 30 * 60 * 1000).toISOString(), now).run();
+      await sendEmail(
+        env,
+        email,
+        'بازیابی رمز عبور املاک سپنتا',
+        `برای تعیین رمز جدید، این لینک ۳۰ دقیقه‌ای را باز کنید: https://agent.sepantamelk.com/reset-password?token=${encodeURIComponent(token)}`,
+      );
     }
     return json({ accepted: true, message: 'اگر حساب فعالی با این ایمیل وجود داشته باشد، لینک بازیابی ارسال می‌شود.' });
   }
