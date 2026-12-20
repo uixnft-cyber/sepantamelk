@@ -1,4 +1,5 @@
 import type {
+  AuditLogRecord,
   ConsultantRecord,
   D1ConnectionReport,
   DatabaseSchema,
@@ -101,10 +102,12 @@ const D1_DDL_STATEMENTS: string[] = [
     full_name TEXT NOT NULL,
     phone TEXT NOT NULL UNIQUE,
     email TEXT NOT NULL UNIQUE,
+  username TEXT,
     specialty TEXT NOT NULL,
     license_code TEXT,
     password_hash TEXT,
     status TEXT NOT NULL DEFAULT 'active',
+    session_version INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS properties (
@@ -168,6 +171,15 @@ const D1_DDL_STATEMENTS: string[] = [
     property_id TEXT,
     created_at TEXT NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS audit_logs (
+    id TEXT PRIMARY KEY,
+    actor_id TEXT NOT NULL,
+    actor_role TEXT NOT NULL CHECK (actor_role IN ('admin', 'consultant', 'anonymous')),
+    action TEXT NOT NULL,
+    status_code INTEGER NOT NULL,
+    request_id TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
 ];
 
 export async function ensureD1Schema(): Promise<void> {
@@ -192,25 +204,29 @@ export async function syncSnapshotToD1(db: DatabaseSchema): Promise<void> {
 
   for (const c of db.consultants) {
     await executeD1Query(
-      `INSERT INTO consultants (id, full_name, phone, email, specialty, license_code, password_hash, status, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO consultants (id, full_name, phone, email, username, specialty, license_code, password_hash, status, session_version, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          full_name = excluded.full_name,
          phone = excluded.phone,
          email = excluded.email,
+         username = excluded.username,
          specialty = excluded.specialty,
          license_code = excluded.license_code,
          password_hash = excluded.password_hash,
-         status = excluded.status`,
+         status = excluded.status,
+         session_version = excluded.session_version`,
       [
         c.id,
         c.fullName,
         c.phone,
         c.email,
+        c.username ?? null,
         c.specialty,
         c.licenseCode ?? null,
         c.passwordHash ?? null,
         c.status,
+        c.sessionVersion || 0,
         c.createdAt,
       ],
     );
@@ -338,6 +354,15 @@ export async function syncSnapshotToD1(db: DatabaseSchema): Promise<void> {
     );
   }
 
+  for (const log of db.auditLogs || []) {
+    await executeD1Query(
+      `INSERT INTO audit_logs (id, actor_id, actor_role, action, status_code, request_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO NOTHING`,
+      [log.id, log.actorId, log.actorRole, log.action, log.statusCode, log.requestId, log.createdAt],
+    );
+  }
+
   lastSyncedAt = new Date().toISOString();
   lastSyncError = undefined;
 }
@@ -374,7 +399,7 @@ export async function hydrateFromD1(): Promise<DatabaseSchema | null> {
     return null;
   }
 
-  const [configRes, consultantsRes, inquiriesRes, mediaRes] = await Promise.all([
+  const [configRes, consultantsRes, inquiriesRes, mediaRes, auditRes] = await Promise.all([
     executeD1Query<{ key: string; value: string }>(
       `SELECT key, value FROM app_config WHERE key = ?`,
       ['admin_password_hash'],
@@ -382,6 +407,9 @@ export async function hydrateFromD1(): Promise<DatabaseSchema | null> {
     executeD1Query<Record<string, unknown>>(`SELECT * FROM consultants ORDER BY created_at DESC`),
     executeD1Query<Record<string, unknown>>(`SELECT * FROM inquiries ORDER BY created_at DESC`),
     executeD1Query<Record<string, unknown>>(`SELECT * FROM media_assets ORDER BY created_at DESC`),
+    executeD1Query<Record<string, unknown>>(
+      `SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 1000`,
+    ),
   ]);
 
   const adminPasswordHash = configRes.results[0]?.value ?? null;
@@ -391,10 +419,12 @@ export async function hydrateFromD1(): Promise<DatabaseSchema | null> {
     fullName: String(r.full_name),
     phone: String(r.phone),
     email: String(r.email),
+    username: r.username ? String(r.username) : undefined,
     specialty: String(r.specialty),
     licenseCode: r.license_code ? String(r.license_code) : undefined,
     passwordHash: r.password_hash ? String(r.password_hash) : undefined,
     status: r.status === 'suspended' ? 'suspended' : 'active',
+    sessionVersion: Number(r.session_version || 0),
     createdAt: String(r.created_at),
   }));
 
@@ -462,6 +492,16 @@ export async function hydrateFromD1(): Promise<DatabaseSchema | null> {
     createdAt: String(r.created_at),
   }));
 
+  const auditLogs: AuditLogRecord[] = auditRes.results.map((r) => ({
+    id: String(r.id),
+    actorId: String(r.actor_id),
+    actorRole: r.actor_role === 'admin' || r.actor_role === 'consultant' ? r.actor_role : 'anonymous',
+    action: String(r.action),
+    statusCode: Number(r.status_code),
+    requestId: String(r.request_id),
+    createdAt: String(r.created_at),
+  }));
+
   lastSyncedAt = new Date().toISOString();
   return {
     adminPasswordHash,
@@ -469,6 +509,7 @@ export async function hydrateFromD1(): Promise<DatabaseSchema | null> {
     properties,
     inquiries,
     mediaAssets,
+    auditLogs,
   };
 }
 

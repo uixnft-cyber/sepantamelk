@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Menu, Moon, Sun, X } from 'lucide-react';
+import { Menu, Moon, Phone, Sun, X } from 'lucide-react';
 import type { AuthUser } from '../types';
 
 interface HeaderProps {
@@ -8,6 +8,7 @@ interface HeaderProps {
   authUser: AuthUser | null;
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
+  officePhone: string;
 }
 
 export function Header({
@@ -16,6 +17,7 @@ export function Header({
   authUser,
   theme,
   onToggleTheme,
+  officePhone,
 }: HeaderProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [logoError, setLogoError] = useState(false);
@@ -65,7 +67,7 @@ export function Header({
         >
           {!logoError ? (
             <img
-              src="/assets/aistudio/_____a8530f9d.png"
+              src="/icon.svg"
               alt="املاک سپنتا"
               referrerPolicy="no-referrer"
               onError={() => setLogoError(true)}
@@ -106,6 +108,15 @@ export function Header({
 
         {/* Zone 3: Theme Toggle + 1 primary action */}
         <div className="flex items-center gap-2.5 shrink-0">
+          <a
+            href={`tel:${officePhone}`}
+            dir="ltr"
+            className="hidden items-center gap-1.5 rounded-lg border border-[#D9A441]/50 px-2.5 py-2 text-xs font-semibold text-[#007E7A] hover:bg-[#F5F6F6] sm:inline-flex"
+            aria-label={`تماس با دفتر املاک سپنتا، ${officePhone}`}
+          >
+            <Phone className="h-4 w-4" aria-hidden="true" />
+            {officePhone}
+          </a>
           <button
             type="button"
             onClick={onToggleTheme}
@@ -148,6 +159,14 @@ export function Header({
       {/* Mobile Navigation Drawer */}
       {mobileOpen && (
         <div className="md:hidden border-t border-slate-200 bg-white px-4 py-4 space-y-1.5">
+          <a
+            href={`tel:${officePhone}`}
+            dir="ltr"
+            className="mb-2 flex items-center justify-center gap-2 rounded-lg bg-[#1D5A50] px-3 py-3 text-sm font-semibold text-white"
+          >
+            <Phone className="h-4 w-4" aria-hidden="true" />
+            تماس با دفتر: {officePhone}
+          </a>
           {navLinks.map((item) => (
             <a
               key={item.path}
