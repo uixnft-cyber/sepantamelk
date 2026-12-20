@@ -1,5 +1,5 @@
 #:schema node_modules/wrangler/config-schema.json
-name = "sepanta-real-estate-api"
+name = "sepantamelk"
 main = "worker/index.ts"
 compatibility_date = "2026-03-01"
 compatibility_flags = ["nodejs_compat"]

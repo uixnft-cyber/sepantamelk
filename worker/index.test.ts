@@ -276,3 +276,168 @@ test('password reset invalidates every reset token for the agent', async () => {
   assert.equal(response.status, 200);
   assert.match(queries.join('\n'), /UPDATE password_reset_tokens SET used_at=\? WHERE user_id=\? AND used_at IS NULL/);
 });
+
+test('agent registration keeps email unverified until the emailed token is used', async () => {
+  const statements: Array<{ query: string; values: unknown[] }> = [];
+  const fetchUrls: string[] = [];
+  const env = {
+    ...fakeEnv(),
+    EMAIL_API_KEY: 'unit-test-api-key',
+    EMAIL_FROM: 'noreply@example.test',
+    TURNSTILE_SECRET_KEY: 'unit-test-turnstile-key',
+    DB: {
+      prepare(query: string) {
+        let values: unknown[] = [];
+        const statement = {
+          bind(...nextValues: unknown[]) {
+            values = nextValues;
+            return statement;
+          },
+          async first<T = Record<string, unknown>>(): Promise<T | null> {
+            return null;
+          },
+          async all<T = Record<string, unknown>>() {
+            return { results: [] as T[], success: true };
+          },
+          async run() {
+            statements.push({ query, values });
+            return { success: true, meta: { changes: 1 } };
+          },
+        };
+        return statement;
+      },
+    },
+  };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input: RequestInfo | URL) => {
+    fetchUrls.push(String(input));
+    return new Response(JSON.stringify({ success: true, hostname: 'agent.sepantamelk.com' }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+
+  try {
+    const response = await worker.fetch(
+      new Request('https://agent.sepantamelk.com/api/auth/agent/register', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'https://agent.sepantamelk.com',
+        },
+        body: JSON.stringify({
+          fullName: 'Test Agent',
+          email: 'agent@example.test',
+          username: 'testagent',
+          password: 'unit-test-password-123',
+          phone: '09123456789',
+          turnstileToken: 'unit-test-token',
+        }),
+      }),
+      env,
+    );
+    const userInsert = statements.find(({ query }) => query.includes('INSERT INTO users'));
+
+    assert.equal(response.status, 202);
+    assert.ok(userInsert);
+    assert.doesNotMatch(userInsert.query, /email_verified/);
+    assert.ok(statements.some(({ query }) => query.includes('INSERT INTO verification_tokens')));
+    assert.ok(fetchUrls.some((url) => url.includes('challenges.cloudflare.com')));
+    assert.ok(fetchUrls.some((url) => url.includes('api.resend.com/emails')));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('password recovery reports unavailable when email delivery is not configured', async () => {
+  const queries: string[] = [];
+  const env = {
+    ...fakeEnv(),
+    DB: {
+      prepare(query: string) {
+        queries.push(query);
+        const statement = {
+          bind() {
+            return statement;
+          },
+          async first<T = Record<string, unknown>>(): Promise<T | null> {
+            return null;
+          },
+          async all<T = Record<string, unknown>>() {
+            return { results: [] as T[], success: true };
+          },
+          async run() {
+            return { success: true, meta: { changes: 1 } };
+          },
+        };
+        return statement;
+      },
+    },
+  };
+  const response = await worker.fetch(
+    new Request('https://agent.sepantamelk.com/api/auth/password-reset/request', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://agent.sepantamelk.com',
+      },
+      body: JSON.stringify({ email: 'agent@example.test' }),
+    }),
+    env,
+  );
+  const body = await response.json() as { accepted?: boolean; error?: string };
+
+  assert.equal(response.status, 503);
+  assert.equal(body.accepted, undefined);
+  assert.match(body.error || '', /not configured/i);
+  assert.equal(queries.some((query) => query.includes('FROM users')), false);
+});
+
+test('password recovery does not report success when email delivery fails', async () => {
+  const env = {
+    ...fakeEnv(),
+    EMAIL_API_KEY: 'unit-test-api-key',
+    EMAIL_FROM: 'noreply@example.test',
+    DB: {
+      prepare(query: string) {
+        const statement = {
+          bind() {
+            return statement;
+          },
+          async first<T = Record<string, unknown>>(): Promise<T | null> {
+            return query.includes('FROM users') ? ({ id: 'agent-1' } as T) : null;
+          },
+          async all<T = Record<string, unknown>>() {
+            return { results: [] as T[], success: true };
+          },
+          async run() {
+            return { success: true, meta: { changes: 1 } };
+          },
+        };
+        return statement;
+      },
+    },
+  };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response('provider unavailable', { status: 502 });
+
+  try {
+    const response = await worker.fetch(
+      new Request('https://agent.sepantamelk.com/api/auth/password-reset/request', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'https://agent.sepantamelk.com',
+        },
+        body: JSON.stringify({ email: 'agent@example.test' }),
+      }),
+      env,
+    );
+    const body = await response.json() as { accepted?: boolean };
+
+    assert.equal(response.status, 500);
+    assert.equal(body.accepted, undefined);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

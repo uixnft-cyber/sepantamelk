@@ -1780,13 +1780,14 @@ async function handleApi(request: Request, env: Env, portal: Portal, requestId: 
 
   if (pathname === '/api/auth/password-reset/request' && request.method === 'POST') {
     if (portal !== 'agent') return error('Password recovery is only available on the agent portal.', 403);
+    if (!env.EMAIL_API_KEY || !env.EMAIL_FROM) return error('Password recovery is not configured.', 503);
     const body = await readJsonBody<Record<string, unknown>>(request);
     const email = normalizeText(body?.email, 254).toLowerCase();
     if (validEmail(email)) {
       const user = await env.DB.prepare(
         `SELECT id FROM users WHERE lower(email)=? AND role='agent' AND status='active' AND email_verified=1`,
       ).bind(email).first<{ id: string }>();
-      if (user && env.EMAIL_API_KEY && env.EMAIL_FROM) {
+      if (user) {
         const token = encodeBase64Url(crypto.getRandomValues(new Uint8Array(32)));
         const now = new Date().toISOString();
         await env.DB.prepare(
