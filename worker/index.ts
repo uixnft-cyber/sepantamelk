@@ -30,6 +30,8 @@ interface Env {
   ASSETS: AssetsBinding;
   SESSION_SECRET?: string;
   ADMIN_BOOTSTRAP_KEY?: string;
+  ADMIN_USERNAME?: string;
+  ADMIN_PASSWORD?: string;
   EMAIL_API_KEY?: string;
   EMAIL_FROM?: string;
   TURNSTILE_SECRET_KEY?: string;
@@ -42,6 +44,8 @@ interface Session {
   portal: 'admin' | 'agent';
   exp: number;
   ver: number;
+  secretProof?: string;
+  status?: UserStatus;
 }
 
 interface PropertyInput {
@@ -301,17 +305,41 @@ async function verifyPassword(password: string, encoded: string): Promise<boolea
   }
 }
 
+const SECRET_ADMIN_ID = 'secret_admin';
+const SECRET_ADMIN_GENERATION = 'auth:secret-admin-generation';
+
+function secretAdminConfigured(env: Env): boolean {
+  return Boolean(env.ADMIN_USERNAME?.trim() && env.ADMIN_PASSWORD && (env.SESSION_SECRET?.length || 0) >= 32);
+}
+
+async function secretAdminProof(env: Env): Promise<string | null> {
+  if (!secretAdminConfigured(env)) return null;
+  // Never bypass a D1 administrator's existing authentication policy.
+  if (await env.DB.prepare("SELECT id FROM users WHERE role='admin' LIMIT 1").first()) return null;
+  const generation = await env.DB.prepare('SELECT value_json AS value FROM application_settings WHERE key=?')
+    .bind(SECRET_ADMIN_GENERATION).first<{ value: string }>();
+  const material = JSON.stringify(['secret-admin/v1', env.ADMIN_USERNAME!.trim().toLowerCase(), env.ADMIN_PASSWORD, generation?.value || '']);
+  const proof = await crypto.subtle.sign('HMAC', await hmacKey(env.SESSION_SECRET!), toArrayBuffer(new TextEncoder().encode(material)));
+  return encodeBase64Url(new Uint8Array(proof));
+}
+
 async function getSession(request: Request, env: Env, portal: Portal): Promise<Session | null> {
   if (portal !== 'admin' && portal !== 'agent') return null;
   const cookie = cookieMap(request).get(cookieName(portal));
   if (!cookie) return null;
-  const session = await verifySession(decodeURIComponent(cookie), env.SESSION_SECRET || '', portal);
+  let decoded: string;
+  try { decoded = decodeURIComponent(cookie); } catch { return null; }
+  const session = await verifySession(decoded, env.SESSION_SECRET || '', portal);
   if (!session) return null;
   if (session.role === 'agent') {
     const user = await env.DB.prepare(
       `SELECT status, token_version AS tokenVersion FROM users WHERE id = ? AND role = 'agent'`,
     ).bind(session.id).first<{ status: UserStatus; tokenVersion: number }>();
-    if (user?.status !== 'active' || user.tokenVersion !== session.ver) return null;
+    if (!user || !['pending', 'active'].includes(user.status) || user.tokenVersion !== session.ver) return null;
+    session.status = user.status;
+  } else if (session.id === SECRET_ADMIN_ID) {
+    const proof = await secretAdminProof(env);
+    if (!proof || !session.secretProof || !constantTimeEqual(proof, session.secretProof)) return null;
   } else {
     const user = await env.DB.prepare(
       `SELECT status, totp_enabled AS totpEnabled, token_version AS tokenVersion
@@ -831,14 +859,6 @@ async function adminRoute(
     const body = await readJsonBody<Record<string, unknown>>(request);
     const status = body?.status;
     if (!['active', 'pending', 'suspended'].includes(String(status))) return error('Invalid account status.');
-    if (status === 'active') {
-      const approvalUser = await env.DB.prepare(
-        `SELECT email_verified AS emailVerified FROM users WHERE id=? AND role='agent'`,
-      ).bind(decodeURIComponent(userStatusMatch[1])).first<{ emailVerified: number }>();
-      if (!approvalUser || !approvalUser.emailVerified) {
-        return error('Agent email must be verified before approval.', 409);
-      }
-    }
     const updated = await env.DB.prepare(
       `UPDATE users SET status = ?, token_version=token_version+1, updated_at = ?
        WHERE id = ? AND role = 'agent'`,
@@ -859,12 +879,6 @@ async function adminRoute(
     const status = body?.status === 'active' ? 'active' : body?.status === 'suspended' ? 'suspended' : '';
     if (!status) return error('Invalid account status.');
     const userId = decodeURIComponent(legacyConsultantStatusMatch[1]);
-    if (status === 'active') {
-      const verified = await env.DB.prepare(
-        `SELECT email_verified AS emailVerified FROM users WHERE id=? AND role='agent'`,
-      ).bind(userId).first<{ emailVerified: number }>();
-      if (!verified?.emailVerified) return error('Agent email must be verified before approval.', 409);
-    }
     const result = await env.DB.prepare(
       `UPDATE users SET status=?, token_version=token_version+1, updated_at=? WHERE id=? AND role='agent'`,
     ).bind(status, new Date().toISOString(), userId).run();
@@ -905,6 +919,11 @@ async function adminRoute(
        FROM approval_requests WHERE id = ? AND status = 'pending'`,
     ).bind(approvalId).first<{ id: string; propertyId: string; revisionId: string | null; submittedBy: string }>();
     if (!approval) return error('Approval request not found.', 404);
+    if (decision === 'approved') {
+      const agent = await env.DB.prepare("SELECT status FROM users WHERE id=? AND role='agent'")
+        .bind(approval.submittedBy).first<{ status: UserStatus }>();
+      if (!agent || agent.status !== 'active') return error('ابتدا حساب مشاور را تایید کنید.', 409);
+    }
     const now = new Date().toISOString();
     await env.DB.prepare(
       `UPDATE approval_requests SET status = ?, review_note = ?, reviewed_at = ? WHERE id = ?`,
@@ -1595,6 +1614,9 @@ async function handleApi(request: Request, env: Env, portal: Portal, requestId: 
     }
   }
 
+  if (session?.role === 'agent' && session.status === 'pending' && isMutating && !authRoute) {
+    return error('حساب شما منتظر تایید مدیر است؛ تا آن زمان فقط مشاهده کارتابل امکان‌پذیر است.', 403);
+  }
   if (pathname.startsWith('/api/admin/') || pathname.startsWith('/api/v1/admin/')) {
     return (await adminRoute(request, env, session, url)) || error('مسیر مدیریتی یافت نشد.', 404);
   }
@@ -1604,14 +1626,15 @@ async function handleApi(request: Request, env: Env, portal: Portal, requestId: 
 
   if (pathname === '/api/auth/admin/status' && request.method === 'GET') {
     const admin = await env.DB.prepare(`SELECT id FROM users WHERE role='admin' LIMIT 1`).first();
-    return json({ configured: Boolean(admin), needsSetup: !admin });
+    const secretLoginAvailable = !admin && secretAdminConfigured(env);
+    return json({ configured: Boolean(admin) || secretLoginAvailable, needsSetup: !admin && !secretLoginAvailable, secretLoginAvailable });
   }
 
   if (pathname === '/api/auth/admin/bootstrap' && request.method === 'POST') {
     const suppliedKey = request.headers.get('X-Admin-Bootstrap-Key') || '';
     if (!env.ADMIN_BOOTSTRAP_KEY || !constantTimeEqual(env.ADMIN_BOOTSTRAP_KEY, suppliedKey)) return error('Bootstrap authorization failed.', 403);
     const exists = await env.DB.prepare(`SELECT id FROM users WHERE role='admin' LIMIT 1`).first();
-    if (exists) return error('Administrator bootstrap has already been completed.', 409);
+    if (exists || secretAdminConfigured(env)) return error('Administrator authentication is already configured.', 409);
     const body = await readJsonBody<Record<string, unknown>>(request);
     const name = normalizeText(body?.fullName, 100);
     const email = normalizeText(body?.email, 254).toLowerCase();
@@ -1654,9 +1677,10 @@ async function handleApi(request: Request, env: Env, portal: Portal, requestId: 
     const body = await readJsonBody<Record<string, unknown>>(request);
     const identifier = normalizeText(body?.identifier || body?.username || body?.email, 254).toLowerCase();
     const password = typeof body?.password === 'string' ? body.password : '';
-    if (!identifier || !password) return error('نام کاربری/ایمیل و رمز عبور الزامی است.');
+    if (!identifier || !password || password.length > 128) return error('نام کاربری/ایمیل و رمز عبور الزامی است.');
+    if ((env.SESSION_SECRET?.length || 0) < 32) return error('ورود موقتاً در دسترس نیست.', 503);
     const turnstileToken = normalizeText(body?.turnstileToken, 2048);
-    if (!await verifyTurnstile(turnstileToken, request, env)) return error('Turnstile challenge failed.', 403);
+    if (loginPortal === 'admin' && !await verifyTurnstile(turnstileToken, request, env)) return error('Turnstile challenge failed.', 403);
     const lockoutKey = await digestToken(identifier);
     const lockout = await env.DB.prepare(
       'SELECT locked_until AS lockedUntil FROM login_lockouts WHERE identifier_key=?',
@@ -1682,11 +1706,24 @@ async function handleApi(request: Request, env: Env, portal: Portal, requestId: 
         totpEnabled: number;
         tokenVersion: number;
       }>();
+    if (loginPortal === 'admin' && !user && secretAdminConfigured(env) &&
+        constantTimeEqual(identifier, env.ADMIN_USERNAME!.trim().toLowerCase()) &&
+        constantTimeEqual(password, env.ADMIN_PASSWORD!)) {
+      const proof = await secretAdminProof(env);
+      if (proof) {
+        await clearLoginFailures(env, identifier);
+        const token = await signSession({ id: SECRET_ADMIN_ID, name: 'مدیر کل', role: 'admin', portal: 'admin', ver: 0, secretProof: proof }, env.SESSION_SECRET!);
+        return json({ user: { id: SECRET_ADMIN_ID, name: 'مدیر کل', role: 'admin', username: identifier } }, 200, sessionCookieHeaders('admin', token));
+      }
+    }
     if (!user || !await verifyPassword(password, user.passwordHash)) {
       const locked = await registerLoginFailure(env, identifier);
       return error(locked ? 'تعداد تلاش ناموفق زیاد است. ورود برای ۱۵ دقیقه قفل شد.' : 'اطلاعات ورود نادرست است.', locked ? 423 : 401);
     }
-    if (user.status !== 'active') return error('حساب کاربری هنوز تایید نشده یا غیرفعال است.', 403);
+    if (user.status !== 'active' && !(loginPortal === 'agent' && user.status === 'pending')) return error('حساب کاربری غیرفعال است.', 403);
+    if (loginPortal === 'agent' && !await env.DB.prepare('SELECT user_id FROM agents WHERE user_id=?').bind(user.id).first()) {
+      return error('پرونده مشاور ناقص است؛ با مدیریت تماس بگیرید.', 409);
+    }
     if (loginPortal === 'admin') {
       if (!user.totpEnabled || !user.totpSecretEncrypted) return error('Administrator TOTP is not configured.', 403);
       const totpSecret = await decryptTotpSecret(user.totpSecretEncrypted, env.SESSION_SECRET || '');
@@ -1703,7 +1740,7 @@ async function handleApi(request: Request, env: Env, portal: Portal, requestId: 
     }, env.SESSION_SECRET || '');
     const responseRole = role === 'agent' ? 'consultant' : 'admin';
     return json(
-      { user: { id: user.id, name: user.name, role: responseRole, email: user.email, username: user.username } },
+      { user: { id: user.id, name: user.name, role: responseRole, email: user.email, username: user.username, status: user.status }, pendingApproval: user.status === 'pending' },
       200,
       sessionCookieHeaders(loginPortal, sessionToken),
     );
@@ -1716,48 +1753,40 @@ async function handleApi(request: Request, env: Env, portal: Portal, requestId: 
     const email = normalizeText(body?.email, 254).toLowerCase();
     const username = normalizeText(body?.username, 32);
     const password = typeof body?.password === 'string' ? body.password : '';
-    const phone = normalizeText(body?.phone, 24);
+    const phone = normalizeText(body?.phone, 24).replace(/[۰-۹٠-٩]/g, digit => String(digit.charCodeAt(0) % 16)).replace(/[\s-]/g, '');
     if (fullName.length < 3 || !validEmail(email) || !validUsername(username) || password.length < 12 || password.length > 128) {
       return error('نام، ایمیل، نام کاربری یا رمز عبور معتبر نیست.');
     }
-    if (!env.EMAIL_API_KEY || !env.EMAIL_FROM) return error('Email verification is not configured.', 503);
-    const turnstileToken = normalizeText(body?.turnstileToken, 2048);
-    if (!await verifyTurnstile(turnstileToken, request, env)) return error('Turnstile challenge failed.', 403);
+    if (!/^\+?[0-9]{8,15}$/.test(phone)) return error('شماره تلفن معتبر نیست.');
+    if ((env.SESSION_SECRET?.length || 0) < 32 || !env.DB.batch) return error('ثبت‌نام موقتاً در دسترس نیست.', 503);
     const now = new Date().toISOString();
     const id = randomId('user');
+    const specialty = normalizeText(body?.specialty, 100);
+    const passwordHash = await hashPassword(password);
+    const token = await signSession({ id, name: fullName, role: 'agent', portal: 'agent', ver: 0 }, env.SESSION_SECRET!);
     try {
-      await env.DB.prepare(
-        `INSERT INTO users (id, full_name, email, username, password_hash, role, status, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, 'agent', 'pending', ?, ?)`,
-      ).bind(id, fullName, email, username, await hashPassword(password), now, now).run();
+      await env.DB.batch([
+        env.DB.prepare(
+          `INSERT INTO users (id, full_name, email, username, password_hash, role, status, email_verified, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, 'agent', 'pending', 0, ?, ?)`,
+        ).bind(id, fullName, email, username, passwordHash, now, now),
+        env.DB.prepare(
+          `INSERT INTO agents (user_id, phone, specialty, license_code, created_at)
+           VALUES (?, CASE WHEN EXISTS (SELECT 1 FROM agents WHERE replace(replace(phone, ' ', ''), '-', '')=?) THEN NULL ELSE ? END, ?, ?, ?)`,
+        ).bind(id, phone, phone, specialty, normalizeText(body?.licenseCode, 30) || null, now),
+        env.DB.prepare(`INSERT INTO audit_logs (id, actor_id, actor_role, action, status_code, request_id, created_at)
+          VALUES (?, ?, 'consultant', ?, 201, ?, ?)`)
+          .bind(randomId('audit'), id, 'consultant.registered', requestId, now),
+      ]);
     } catch (cause) {
-      if (cause instanceof Error && /unique|constraint/i.test(cause.message)) return error('ایمیل یا نام کاربری قبلاً ثبت شده است.', 409);
+      if (cause instanceof Error && /unique|constraint/i.test(cause.message)) return error('ایمیل، شماره تلفن یا نام کاربری تکراری است یا اطلاعات ثبت‌نام معتبر نیست.', 409);
       throw cause;
     }
-    await env.DB.prepare(
-      `INSERT INTO agents (user_id, phone, specialty, license_code, created_at) VALUES (?, ?, ?, ?, ?)`,
-    ).bind(id, phone, normalizeText(body?.specialty, 100), normalizeText(body?.licenseCode, 30) || null, now).run();
-    const verificationToken = encodeBase64Url(crypto.getRandomValues(new Uint8Array(32)));
-    await env.DB.prepare(
-      `INSERT INTO verification_tokens (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)`,
-    ).bind(
-      await digestToken(verificationToken),
-      id,
-      new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
-      now,
-    ).run();
-    try {
-      await sendEmail(
-        env,
-        email,
-        'تایید ایمیل حساب کاربری املاک سپنتا',
-        `برای تایید ایمیل خود، این لینک را باز کنید: https://agent.sepantamelk.com/verify-email?token=${encodeURIComponent(verificationToken)}`,
-      );
-    } catch (cause) {
-      await env.DB.prepare('DELETE FROM users WHERE id=?').bind(id).run();
-      throw cause;
-    }
-    return json({ pendingApproval: true, message: 'لینک تایید ایمیل ارسال شد؛ پس از تایید مدیر دسترسی فعال می‌شود.' }, 202);
+    return json({
+      user: { id, name: fullName, email, username, phone, specialty, role: 'consultant', status: 'pending' },
+      pendingApproval: true,
+      message: 'ثبت‌نام انجام شد. تا تایید مدیر می‌توانید کارتابل خصوصی خود را مشاهده کنید.',
+    }, 201, sessionCookieHeaders('agent', token));
   }
 
   if (pathname === '/api/auth/verify-email' && request.method === 'POST') {
@@ -1782,23 +1811,25 @@ async function handleApi(request: Request, env: Env, portal: Portal, requestId: 
     if (portal !== 'agent') return error('Password recovery is only available on the agent portal.', 403);
     const body = await readJsonBody<Record<string, unknown>>(request);
     const email = normalizeText(body?.email, 254).toLowerCase();
-    if (!validEmail(email)) return error('A valid email address is required.', 400);
-    if (!env.EMAIL_API_KEY || !env.EMAIL_FROM) return error('Password recovery is not configured.', 503);
-    const user = await env.DB.prepare(
-      `SELECT id FROM users WHERE lower(email)=? AND role='agent' AND status='active' AND email_verified=1`,
-    ).bind(email).first<{ id: string }>();
-    if (user) {
-      const token = encodeBase64Url(crypto.getRandomValues(new Uint8Array(32)));
-      const now = new Date().toISOString();
-      await env.DB.prepare(
-        `INSERT INTO password_reset_tokens (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)`,
-      ).bind(await digestToken(token), user.id, new Date(Date.now() + 30 * 60 * 1000).toISOString(), now).run();
-      await sendEmail(
-        env,
-        email,
-        'بازیابی رمز عبور املاک سپنتا',
-        `برای تعیین رمز جدید، این لینک ۳۰ دقیقه‌ای را باز کنید: https://agent.sepantamelk.com/reset-password?token=${encodeURIComponent(token)}`,
-      );
+    if (!validEmail(email)) return error('ایمیل معتبر نیست.');
+    if (!env.EMAIL_API_KEY || !env.EMAIL_FROM) return error('بازیابی ایمیلی فعال نیست؛ با مدیریت تماس بگیرید.', 503);
+    {
+      const user = await env.DB.prepare(
+        `SELECT id FROM users WHERE lower(email)=? AND role='agent' AND status='active' AND email_verified=1`,
+      ).bind(email).first<{ id: string }>();
+      if (user) {
+        const token = encodeBase64Url(crypto.getRandomValues(new Uint8Array(32)));
+        const now = new Date().toISOString();
+        await env.DB.prepare(
+          `INSERT INTO password_reset_tokens (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)`,
+        ).bind(await digestToken(token), user.id, new Date(Date.now() + 30 * 60 * 1000).toISOString(), now).run();
+        await sendEmail(
+          env,
+          email,
+          'بازیابی رمز عبور املاک سپنتا',
+          `برای تعیین رمز جدید، این لینک ۳۰ دقیقه‌ای را باز کنید: https://agent.sepantamelk.com/reset-password?token=${encodeURIComponent(token)}`,
+        );
+      }
     }
     return json({ accepted: true, message: 'اگر حساب فعالی با این ایمیل وجود داشته باشد، لینک بازیابی ارسال می‌شود.' });
   }
@@ -1834,7 +1865,11 @@ async function handleApi(request: Request, env: Env, portal: Portal, requestId: 
 
   if (pathname === '/api/auth/logout' && request.method === 'POST') {
     if (portal !== 'admin' && portal !== 'agent') return error('Portal not found.', 400);
-    if (session) {
+    if (session?.id === SECRET_ADMIN_ID && session.role === 'admin') {
+      await env.DB.prepare(`INSERT INTO application_settings (key, value_json, updated_by, updated_at)
+        VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json, updated_at=excluded.updated_at`)
+        .bind(SECRET_ADMIN_GENERATION, JSON.stringify(crypto.randomUUID()), SECRET_ADMIN_ID, new Date().toISOString()).run();
+    } else if (session) {
       await env.DB.prepare('UPDATE users SET token_version=token_version+1, updated_at=? WHERE id=?')
         .bind(new Date().toISOString(), session.id).run();
     }
@@ -1843,8 +1878,11 @@ async function handleApi(request: Request, env: Env, portal: Portal, requestId: 
 
   if (pathname === '/api/auth/me' && request.method === 'GET') {
     if (!session) return error('لطفاً وارد حساب کاربری شوید.', 401);
+    if (session.role === 'admin' && session.id === SECRET_ADMIN_ID) {
+      return json({ user: { id: session.id, name: session.name, role: 'admin' } });
+    }
     const user = await env.DB.prepare(
-      `SELECT u.id, u.full_name AS name, u.email, u.username, u.role,
+      `SELECT u.id, u.full_name AS name, u.email, u.username, u.role, u.status,
               a.phone, a.specialty FROM users u LEFT JOIN agents a ON a.user_id=u.id WHERE u.id=?`,
     ).bind(session.id).first<Record<string, unknown>>();
     if (!user) return error('حساب کاربری یافت نشد.', 401);
@@ -2069,7 +2107,10 @@ export default {
       try {
         const session = await getSession(request, env, portal);
         const response = await handleApi(request, env, portal, requestId);
-        await recordAudit(request, env, session, response, requestId);
+        // Successful registration already writes its identified audit record atomically.
+        const registrationAudited = response.status === 201 && request.method === 'POST' &&
+          ['/api/auth/consultant/register', '/api/auth/agent/register'].includes(url.pathname);
+        if (!registrationAudited) await recordAudit(request, env, session, response, requestId);
         response.headers.set('X-Request-Id', requestId);
         return applySecurityHeaders(response);
       } catch (cause) {

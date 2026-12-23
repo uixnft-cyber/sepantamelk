@@ -17,7 +17,6 @@ import { CATEGORY_LABELS, type AuthUser, type PropertyItem, type PropertyStatus 
 import { apiFetch, formatDateFa, formatNumberFa, formatToman } from '../utils/format';
 import { PropertyFormModal } from './PropertyFormModal';
 import { PWAInstallButton } from './PWAInstallButton';
-import { TurnstileChallenge } from './TurnstileChallenge';
 import { AgentWorkspacePanel } from './AgentWorkspacePanel';
 
 interface ConsultantPortalProps {
@@ -68,15 +67,13 @@ export function ConsultantPortal({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState('');
   const [dashboardTab, setDashboardTab] = useState<'properties' | 'business'>('properties');
-  const [turnstileToken, setTurnstileToken] = useState('');
-  const [turnstileGeneration, setTurnstileGeneration] = useState(0);
-  const setChallengeToken = useCallback((value: string) => setTurnstileToken(value), []);
 
   const isConsultant = authUser?.role === 'consultant' && Boolean(token);
+  const pendingApproval = authUser?.status === 'pending';
 
   useEffect(() => {
     if (!quickActionSignal || !isConsultant) return;
-    if (quickActionSignal.action === 'add') {
+    if (quickActionSignal.action === 'add' && !pendingApproval) {
       setDashboardTab('properties');
       setModalState({ open: true, mode: 'create', property: null });
     } else if (quickActionSignal.action === 'all') {
@@ -86,7 +83,7 @@ export function ConsultantPortal({
       setDashboardTab('properties');
       setStatusFilter('approved');
     }
-  }, [quickActionSignal, isConsultant]);
+  }, [quickActionSignal, isConsultant, pendingApproval]);
 
   const loadConsultantProperties = useCallback(async () => {
     if (!token || authUser?.role !== 'consultant') return;
@@ -118,14 +115,13 @@ export function ConsultantPortal({
     try {
       const res = await apiFetch<{ user: AuthUser }>('/api/auth/consultant/login', {
         method: 'POST',
-        body: JSON.stringify({ identifier, password: loginPassword, turnstileToken }),
+        body: JSON.stringify({ identifier, password: loginPassword }),
       });
       onAuthSuccess(res.user, 'cookie-session');
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'خطا در ورود به پنل مشاور');
     } finally {
       setAuthLoading(false);
-      setTurnstileGeneration((generation) => generation + 1);
     }
   };
 
@@ -134,7 +130,7 @@ export function ConsultantPortal({
     setAuthError('');
     setAuthLoading(true);
     try {
-      const res = await apiFetch<{ pendingApproval: boolean; message: string }>(
+      const res = await apiFetch<{ user: AuthUser; pendingApproval: boolean; message: string }>(
         '/api/auth/consultant/register',
         {
           method: 'POST',
@@ -146,16 +142,15 @@ export function ConsultantPortal({
             specialty,
             licenseCode,
             password: regPassword,
-            turnstileToken,
           }),
         },
       );
-      setAuthError(res.message);
+      if (res.user) onAuthSuccess(res.user, 'cookie-session');
+      else setAuthError(res.message);
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'خطا در ثبت‌نام مشاور');
     } finally {
       setAuthLoading(false);
-      setTurnstileGeneration((generation) => generation + 1);
     }
   };
 
@@ -325,7 +320,7 @@ export function ConsultantPortal({
                   required
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="مثلاً 09120000000 یا email@example.com"
+                  placeholder="نام کاربری یا email@example.com"
                   className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#009F9B]"
                 />
               </div>
@@ -342,7 +337,6 @@ export function ConsultantPortal({
                 />
               </div>
 
-              <TurnstileChallenge key={`agent-login-${turnstileGeneration}`} onToken={setChallengeToken} />
               {authError && <p className="text-xs text-red-600 font-semibold">{authError}</p>}
 
               <button
@@ -453,7 +447,6 @@ export function ConsultantPortal({
                 />
               </div>
 
-              <TurnstileChallenge key={`agent-register-${turnstileGeneration}`} onToken={setChallengeToken} />
               {authError && <p className="text-xs text-red-600 font-semibold">{authError}</p>}
 
               <button
@@ -493,6 +486,7 @@ export function ConsultantPortal({
           <PWAInstallButton label="نصب اپلیکیشن مشاور (موبایل و ویندوز)" variant="compact" />
           <button
             type="button"
+            disabled={pendingApproval}
             onClick={() => setModalState({ open: true, mode: 'create', property: null })}
             className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-white bg-[#009F9B] rounded-lg hover:bg-[#007E7A] transition-colors cursor-pointer whitespace-nowrap"
           >
@@ -523,6 +517,7 @@ export function ConsultantPortal({
         </div>
       )}
 
+      {pendingApproval && <p role="status" className="bg-amber-50 text-amber-900 border border-amber-200 p-4 rounded-xl">حساب شما در انتظار تایید مدیر است. تا زمان تایید، کارتابل خصوصی قابل مشاهده است اما ثبت یا انتشار فایل فعال نیست.</p>}
       {/* KPI Summary Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-[#F5F6F6] border border-slate-200 rounded-xl p-5">

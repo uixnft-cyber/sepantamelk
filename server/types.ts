@@ -2,7 +2,7 @@ import type { Request } from 'express';
 
 export type PropertyCategory = 'sale' | 'rent' | 'land' | 'other';
 export type PropertyStatus = 'pending' | 'approved' | 'rejected';
-export type ConsultantStatus = 'active' | 'suspended';
+export type ConsultantStatus = 'pending' | 'active' | 'suspended';
 export type MediaStorageProvider = 'cloudflare-r2' | 'local-fs';
 
 export interface PropertyRecord {
