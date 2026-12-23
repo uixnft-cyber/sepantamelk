@@ -1,0 +1,799 @@
+--- a/src/components/AdminPortal.tsx
++++ b/src/components/AdminPortal.tsx
+@@ -30,4 +30,5 @@
+ import { PWAInstallButton } from './PWAInstallButton';
+ import { TurnstileChallenge } from './TurnstileChallenge';
++import { NewsManagementPanel } from './NewsManagementPanel';
+ import { WebsiteContentPanel } from './WebsiteContentPanel';
+ 
+@@ -42,5 +43,5 @@
+ }
+ 
+-type AdminTab = 'properties' | 'approvals' | 'consultants' | 'inquiries' | 'content' | 'infra';
++type AdminTab = 'properties' | 'approvals' | 'consultants' | 'inquiries' | 'content' | 'news' | 'infra';
+ 
+ interface ApprovalRequest {
+@@ -72,5 +73,5 @@
+   const [adminEmail, setAdminEmail] = useState('');
+   const [adminUsername, setAdminUsername] = useState('');
+-  const [adminIdentifier, setAdminIdentifier] = useState('');
++  const [adminIdentifier, setAdminIdentifier] = useState(() => { try { return localStorage.getItem('sepanta-admin-username') || ''; } catch { return ''; } });
+   const [adminTotpSecret, setAdminTotpSecret] = useState('');
+   const [adminTotpCode, setAdminTotpCode] = useState('');
+@@ -87,4 +88,5 @@
+   const [activeTab, setActiveTab] = useState<AdminTab>('properties');
+   const [properties, setProperties] = useState<PropertyItem[]>([]);
++  const [editingAgent,setEditingAgent] = useState<ConsultantPublic|null>(null);
+   const [consultants, setConsultants] = useState<ConsultantPublic[]>([]);
+   const [inquiries, setInquiries] = useState<InquiryItem[]>([]);
+@@ -205,4 +207,7 @@
+   const handleLogin = async (e: FormEvent) => {
+     e.preventDefault();
++    const fields = new FormData(e.currentTarget as HTMLFormElement);
++    const loginName = String(fields.get('username') || '');
++    const loginSecret = String(fields.get('password') || '');
+     setAuthError('');
+     setAuthLoading(true);
+@@ -211,10 +216,13 @@
+         method: 'POST',
+         body: JSON.stringify({
+-          identifier: adminIdentifier,
+-          password,
++          identifier: loginName,
++          password: loginSecret,
+           totpCode: loginTotpCode,
+           turnstileToken: loginTurnstileToken,
+         }),
+       });
++      try { localStorage.setItem('sepanta-admin-username', loginName); } catch {}
++      setAdminIdentifier(loginName);
++      setPassword('');
+       onAuthSuccess(res.user, 'cookie-session');
+     } catch (err) {
+@@ -338,5 +346,5 @@
+         token,
+       );
+-      setConsultants((prev) => prev.map((item) => (item.id === c.id ? res.consultant : item)));
++      setConsultants((prev) => prev.map((item) => (item.id === c.id ? {...item,...res.consultant} : item)));
+       setFeedbackBanner(
+         nextStatus === 'active'
+@@ -582,5 +590,5 @@
+                   required
+                   autoComplete="username"
+-                  value={adminIdentifier}
++                  name="username" value={adminIdentifier}
+                   onChange={(e) => setAdminIdentifier(e.target.value)}
+                   placeholder="نام کاربری یا ایمیل"
+@@ -595,5 +603,5 @@
+                   type="password"
+                   required
+-                  autoComplete="current-password"
++                  name="password" autoComplete="current-password"
+                   value={password}
+                   onChange={(e) => setPassword(e.target.value)}
+@@ -775,4 +783,5 @@
+           درخواست‌های بازدید و مشاوره ({formatNumberFa(inquiries.length)})
+         </button>
++        <button type="button" onClick={() => setActiveTab('news')} className={`px-4 py-2 text-xs font-semibold rounded-lg ${activeTab==='news'?'bg-[#009F9B] text-white':'bg-[#F5F6F6]'}`}>اخبار و وبلاگ</button>
+         <button
+           type="button"
+@@ -1058,5 +1067,15 @@
+       {/* TAB 2: CONSULTANTS MANAGEMENT */}
+       {activeTab === 'consultants' && (
+-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
++        <><div className="bg-white rounded-xl border p-4 space-y-2">
++          <h2 className="font-bold">مدیریت کاربران مشاور</h2>
++          {editingAgent && <form className="grid sm:grid-cols-2 gap-3" onSubmit={async e=>{e.preventDefault();try{await apiFetch('/api/admin/users/'+editingAgent.id+'/profile',{method:'PUT',body:JSON.stringify(editingAgent)},token);setConsultants(old=>old.map(c=>c.id===editingAgent.id?editingAgent:c));setEditingAgent(null);setFeedbackBanner('پروفایل ذخیره شد.')}catch(e){setFeedbackBanner(e instanceof Error?e.message:'خطا در ذخیره')}}}>
++            {([['fullName','نام'],['email','ایمیل'],['username','نام کاربری'],['phone','تلفن'],['specialty','تخصص'],['licenseCode','کد عضویت']] as const).map(([key,label])=><label key={key} className="text-xs">{label}<input className="w-full border p-2 rounded-lg" value={editingAgent[key]||''} onChange={e=>setEditingAgent({...editingAgent,[key]:e.target.value})}/></label>)}
++            <button className="bg-[#009F9B] text-white rounded-lg p-2">ذخیره پروفایل</button><button type="button" className="border rounded-lg p-2" onClick={()=>setEditingAgent(null)}>انصراف</button>
++          </form>}
++          {editingAgent && <section className="space-y-2 border-t pt-3">
++            <h3 className="font-bold">فایل‌های {editingAgent.fullName} ({formatNumberFa(properties.filter(p=>p.consultantId===editingAgent.id).length)})</h3>
++            {properties.filter(p=>p.consultantId===editingAgent.id).map(p=><div key={p.id} className="flex flex-wrap items-center gap-3 border rounded-lg p-3 text-sm"><span>{p.title} · {p.code}</span><span>{p.status==='approved'?'منتشر شده':p.status==='pending'?'در انتظار تایید':'پنهان'}</span><button onClick={()=>setModalState({open:true,mode:'edit',property:p})} className="border rounded p-2">ویرایش</button><button onClick={()=>handlePropertyStatus(p.id,p.status==='approved'?'rejected':'approved','تغییر وضعیت توسط مدیر')} className="border rounded p-2">{p.status==='approved'?'پنهان کردن':'انتشار'}</button><button onClick={()=>{if(window.confirm('این فایل حذف شود؟'))void handleDeleteProperty(p.id);}} className="text-red-700">حذف</button></div>)}
++          </section>}
++        </div><div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+           <div className="overflow-x-auto">
+             <table className="w-full text-right text-sm">
+@@ -1080,5 +1099,5 @@
+                     <tr key={c.id} className="hover:bg-[#F5F6F6]/60">
+                       <td className="py-4 px-4">
+-                        <p className="font-bold text-[#454545]">{c.fullName}</p>
++                        <button type="button" onClick={()=>setEditingAgent(c)} className="flex items-center gap-2 font-bold text-[#454545]">{c.photoUrl && <img src={c.photoUrl} alt="" className="w-10 h-10 rounded-full object-cover"/>}{c.fullName}</button>
+                         <span className="text-xs font-mono text-[#454545]/60">{c.licenseCode}</span>
+                       </td>
+@@ -1102,4 +1121,5 @@
+                       </td>
+                       <td className="py-4 px-4 text-left">
++                        <button type="button" className="border rounded-lg p-2 text-xs ml-1" onClick={()=>setEditingAgent(c)}>ویرایش پروفایل</button>
+                         <button
+                           type="button"
+@@ -1120,5 +1140,5 @@
+             </table>
+           </div>
+-        </div>
++        </div></>
+       )}
+ 
+@@ -1239,4 +1259,5 @@
+       )}
+       {activeTab === 'content' && <WebsiteContentPanel />}
++      {activeTab === 'news' && <NewsManagementPanel />}
+ 
+       {/* Admin Direct Create / Edit Property Modal */}
+--- a/src/components/AgentAccountActions.tsx
++++ b/src/components/AgentAccountActions.tsx
+@@ -26,5 +26,5 @@
+           body: JSON.stringify({ token }),
+         });
+-        setMessage('ایمیل شما تایید شد. پس از تایید مدیر امکان ورود خواهید داشت.');
++        setMessage('ایمیل شما تایید شد. اکنون می‌توانید وارد شوید.');
+       } else if (token) {
+         await apiFetch('/api/auth/password-reset/confirm', {
+--- a/src/components/AgentWorkspacePanel.tsx
++++ b/src/components/AgentWorkspacePanel.tsx
+@@ -44,4 +44,6 @@
+   specialty: string;
+   licenseCode: string | null;
++  photoUrl?: string;
++  photoKey?: string;
+ }
+ 
+@@ -55,4 +57,5 @@
+   const [transactions, setTransactions] = useState<Transaction[]>([]);
+   const [properties, setProperties] = useState<PropertyItem[]>([]);
++  const [photoPreview,setPhotoPreview] = useState('');
+   const [profile, setProfile] = useState<Profile | null>(null);
+   const [customerName, setCustomerName] = useState('');
+@@ -148,4 +151,5 @@
+       }, token);
+       setMessage('پروفایل ذخیره شد.');
++      const result=await apiFetch<{profile:Profile}>('/api/consultant/profile',{},token);setProfile(result.profile);setPhotoPreview('');
+     } catch (cause) {
+       setMessage(cause instanceof Error ? cause.message : 'ذخیره پروفایل ناموفق بود.');
+@@ -297,4 +301,18 @@
+       {tab === 'profile' && profile && (
+         <form onSubmit={(event) => void saveProfile(event)} className="grid gap-3 sm:grid-cols-2">
++          <div className="sm:col-span-2 flex items-center gap-4">
++            {(photoPreview||profile.photoUrl) && <img src={photoPreview||profile.photoUrl} alt="عکس مشاور" className="h-20 w-20 rounded-full object-cover"/>}
++            <label className="text-sm">عکس پروفایل (JPEG کمتر از یک مگابایت)
++              <input type="file" accept="image/jpeg" disabled={busy} className="block mt-2" onChange={async e=>{
++                const file=e.target.files?.[0];if(!file)return;setBusy(true);
++                try {if(file.type!=='image/jpeg'||file.size>=1000000)throw new Error('فقط JPEG کمتر از یک مگابایت مجاز است.');
++                  const dataUrl=await new Promise<string>((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result));r.onerror=reject;r.readAsDataURL(file);});
++                  const result=await apiFetch<{asset:{objectKey:string}}>('/api/v1/media/upload',{method:'POST',body:JSON.stringify({dataUrl,filename:file.name,private:true})},token);
++                  setProfile(old=>old?{...old,photoKey:result.asset.objectKey}:old);setPhotoPreview(dataUrl);setMessage('برای ثبت عکس، ذخیره پروفایل را بزنید.');
++                } catch(cause){setMessage(cause instanceof Error?cause.message:'خطا در تصویر');}finally{setBusy(false);e.target.value='';}
++              }}/>
++            </label>
++            <button type="button" onClick={()=>{setProfile({...profile,photoKey:'',photoUrl:''});setPhotoPreview('');}} className="text-red-700 text-xs">برداشتن عکس</button>
++          </div>
+           <label className="grid gap-1 text-xs">نام کامل<input required minLength={3} maxLength={100} value={profile.fullName} onChange={(event) => setProfile({ ...profile, fullName: event.target.value })} className="rounded-lg border px-3 py-2 text-sm" /></label>
+           <label className="grid gap-1 text-xs">شماره تماس<input required pattern="[0-9+\-\s]{8,24}" value={profile.phone} onChange={(event) => setProfile({ ...profile, phone: event.target.value })} className="rounded-lg border px-3 py-2 text-sm" /></label>
+--- a/src/components/BlogCarousel.tsx
++++ b/src/components/BlogCarousel.tsx
+@@ -8,5 +8,5 @@
+   Play,
+ } from 'lucide-react';
+-import { BLOG_ARTICLES } from '../data/blogArticles';
++import { useBlogArticles } from '../utils/useBlogArticles';
+ 
+ interface BlogCarouselProps {
+@@ -15,4 +15,5 @@
+ 
+ export function BlogCarousel({ onNavigate }: BlogCarouselProps) {
++  const {articles,loading,error} = useBlogArticles();
+   const trackRef = useRef<HTMLDivElement | null>(null);
+   const [isHovered, setIsHovered] = useState(false);
+@@ -21,5 +22,5 @@
+ 
+   // Duplicate list so seamless infinite slow scroll wraps smoothly
+-  const slides = [...BLOG_ARTICLES, ...BLOG_ARTICLES];
++  const slides = [...articles, ...articles];
+ 
+   useEffect(() => {
+@@ -57,5 +58,5 @@
+     rafId = window.requestAnimationFrame(tick);
+     return () => window.cancelAnimationFrame(rafId);
+-  }, [isHovered, isUserPaused]);
++  }, [isHovered, isUserPaused, articles.length]);
+ 
+   const handleStep = (direction: 'prev' | 'next') => {
+@@ -73,4 +74,5 @@
+   };
+ 
++  if (loading || error || !articles.length) return null;
+   return (
+     <section className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+@@ -121,5 +123,5 @@
+             className="inline-flex items-center gap-1.5 mr-2 text-xs sm:text-sm font-semibold text-[#007E7A] hover:underline whitespace-nowrap cursor-pointer"
+           >
+-            مشاهده همه ۲۰ مقاله
++            مشاهده همه مطالب
+             <ArrowLeft className="w-4 h-4 text-[#D9A441]" />
+           </button>
+--- a/src/components/BlogPage.tsx
++++ b/src/components/BlogPage.tsx
+@@ -1,3 +1,3 @@
+-import { useMemo, useState } from 'react';
++import { useEffect, useMemo, useState } from 'react';
+ import {
+   ArrowLeft,
+@@ -10,9 +10,9 @@
+ } from 'lucide-react';
+ import {
+-  BLOG_ARTICLES,
+   BLOG_CATEGORIES,
+   type BlogArticle,
+   type BlogCategory,
+ } from '../data/blogArticles';
++import { useBlogArticles } from '../utils/useBlogArticles';
+ import { formatNumberFa } from '../utils/format';
+ 
+@@ -23,4 +23,5 @@
+ 
+ export function BlogPage({ selectedSlug, onNavigate }: BlogPageProps) {
++  const {articles,loading,error} = useBlogArticles();
+   const [activeCategory, setActiveCategory] = useState<BlogCategory | 'all'>('all');
+   const [searchQuery, setSearchQuery] = useState('');
+@@ -29,10 +30,10 @@
+   const selectedArticle: BlogArticle | undefined = useMemo(() => {
+     if (!selectedSlug) return undefined;
+-    return BLOG_ARTICLES.find((item) => item.slug === selectedSlug);
+-  }, [selectedSlug]);
++    return articles.find((item) => item.slug === selectedSlug);
++  }, [selectedSlug, articles]);
+ 
+   const filteredArticles = useMemo(() => {
+     const q = searchQuery.trim().toLowerCase();
+-    return BLOG_ARTICLES.filter((article) => {
++    return articles.filter((article) => {
+       if (activeCategory !== 'all' && article.category !== activeCategory) {
+         return false;
+@@ -46,17 +47,28 @@
+       );
+     });
+-  }, [activeCategory, searchQuery]);
++  }, [activeCategory, searchQuery, articles]);
+ 
+   const relatedArticles = useMemo(() => {
+     if (!selectedArticle) return [];
+-    const sameCat = BLOG_ARTICLES.filter(
++    const sameCat = articles.filter(
+       (item) => item.id !== selectedArticle.id && item.category === selectedArticle.category,
+     );
+-    const others = BLOG_ARTICLES.filter(
++    const others = articles.filter(
+       (item) => item.id !== selectedArticle.id && item.category !== selectedArticle.category,
+     );
+     return [...sameCat, ...others].slice(0, 3);
++  }, [selectedArticle, articles]);
++
++  useEffect(() => {
++    if (!selectedArticle) return;
++    const previous = document.title;
++    const article = selectedArticle as BlogArticle & {seoTitle?:string;seoDescription?:string};
++    document.title = article.seoTitle || article.title;
++    const meta = document.querySelector('meta[name="description"]');
++    const old = meta?.getAttribute('content');
++    meta?.setAttribute('content',article.seoDescription || article.summary);
++    return () => {document.title=previous; if(old!=null)meta?.setAttribute('content',old);};
+   }, [selectedArticle]);
+-
++  if (loading || error) return <p className="p-12 text-center" role="status">{loading?'در حال دریافت مطالب…':'دریافت مطالب ناموفق بود. صفحه را تازه کنید.'}</p>;
+   // Article Detail View (/blog/:slug)
+   if (selectedSlug) {
+@@ -66,5 +78,5 @@
+           <h1 className="text-2xl font-extrabold text-[#454545]">مطلب مورد نظر یافت نشد</h1>
+           <p className="text-sm text-[#454545]/75">
+-            ممکن است نشانی مقاله تغییر کرده باشد. تمامی ۲۰ راهنمای حقوقی و معاملاتی در بخش بیشتر بدانید قابل مشاهده است.
++            ممکن است نشانی مقاله تغییر کرده باشد. مطالب منتشرشده در بخش بیشتر بدانید قابل مشاهده است.
+           </p>
+           <button
+@@ -154,5 +166,5 @@
+ 
+         {/* Legal Basis Box */}
+-        <div className="bg-[#F5F6F6] border-r-4 border-[#009F9B] border-y border-l border-slate-200 rounded-xl p-5 flex items-start gap-3">
++        {selectedArticle.legalBasis && <div className="bg-[#F5F6F6] border-r-4 border-[#009F9B] border-y border-l border-slate-200 rounded-xl p-5 flex items-start gap-3">
+           <Scale className="w-5 h-5 text-[#D9A441] shrink-0 mt-0.5" />
+           <div className="space-y-1">
+@@ -164,4 +176,5 @@
+         </div>
+ 
++        }
+         {/* Article Sections */}
+         <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 space-y-7">
+@@ -288,9 +301,9 @@
+             </h1>
+             <p className="text-sm text-[#454545]/75 max-w-3xl leading-relaxed">
+-              مجموعه ۲۰ مقاله کاربردی درباره قانون الزام به ثبت رسمی معاملات، سامانه کاتب و خودنویس، قواعد رهن و اجاره، انتقال سند، پیش‌فروش، مشارکت در ساخت، مالیات و تعهدات قانونی طرفین معامله.
++              مجموعه مقالات کاربردی درباره قانون الزام به ثبت رسمی معاملات، سامانه کاتب و خودنویس، قواعد رهن و اجاره، انتقال سند، پیش‌فروش، مشارکت در ساخت، مالیات و تعهدات قانونی طرفین معامله.
+             </p>
+           </div>
+           <span className="text-xs font-semibold text-[#007E7A] tabular-nums shrink-0">
+-            {formatNumberFa(filteredArticles.length)} از {formatNumberFa(BLOG_ARTICLES.length)} مقاله
++            {formatNumberFa(filteredArticles.length)} از {formatNumberFa(articles.length)} مقاله
+           </span>
+         </div>
+@@ -309,8 +322,8 @@
+             }`}
+           >
+-            همه مطالب ({formatNumberFa(BLOG_ARTICLES.length)})
++            همه مطالب ({formatNumberFa(articles.length)})
+           </button>
+           {BLOG_CATEGORIES.map((cat) => {
+-            const count = BLOG_ARTICLES.filter((a) => a.category === cat).length;
++            const count = articles.filter((a) => a.category === cat).length;
+             const active = activeCategory === cat;
+             return (
+@@ -357,5 +370,5 @@
+             className="px-4 py-2 text-xs font-semibold text-[#007E7A] bg-white border border-slate-200 rounded-lg hover:border-[#009F9B] cursor-pointer"
+           >
+-            نمایش همه ۲۰ مقاله
++            نمایش همه مطالب
+           </button>
+         </div>
+--- a/src/components/ConsultantPortal.tsx
++++ b/src/components/ConsultantPortal.tsx
+@@ -40,5 +40,5 @@
+ }: ConsultantPortalProps) {
+   const [authTab, setAuthTab] = useState<'login' | 'register'>('login');
+-  const [identifier, setIdentifier] = useState('');
++  const [identifier, setIdentifier] = useState(() => { try { return localStorage.getItem('sepanta-agent-username') || ''; } catch { return ''; } });
+   const [loginPassword, setLoginPassword] = useState('');
+ 
+@@ -111,4 +111,7 @@
+   const handleLogin = async (e: FormEvent) => {
+     e.preventDefault();
++    const fields = new FormData(e.currentTarget as HTMLFormElement);
++    const loginName = String(fields.get('username') || '');
++    const loginSecret = String(fields.get('password') || '');
+     setAuthError('');
+     setAuthLoading(true);
+@@ -116,6 +119,9 @@
+       const res = await apiFetch<{ user: AuthUser }>('/api/auth/consultant/login', {
+         method: 'POST',
+-        body: JSON.stringify({ identifier, password: loginPassword }),
++        body: JSON.stringify({ identifier: loginName, password: loginSecret }),
+       });
++      try { localStorage.setItem('sepanta-agent-username', loginName); } catch {}
++      setIdentifier(loginName);
++      setLoginPassword('');
+       onAuthSuccess(res.user, 'cookie-session');
+     } catch (err) {
+@@ -146,5 +152,5 @@
+         },
+       );
+-      if (res.user) onAuthSuccess(res.user, 'cookie-session');
++      if (res.user) { try { localStorage.setItem('sepanta-agent-username', username); } catch {} setIdentifier(username); setLoginPassword(''); setRegPassword(''); setAuthTab('login'); onAuthSuccess(res.user, 'cookie-session'); }
+       else setAuthError(res.message);
+     } catch (err) {
+@@ -319,5 +325,5 @@
+                   type="text"
+                   required
+-                  value={identifier}
++                  name="username" autoComplete="username" value={identifier}
+                   onChange={(e) => setIdentifier(e.target.value)}
+                   placeholder="مثلاً 09120000000 یا email@example.com"
+@@ -331,5 +337,5 @@
+                   type="password"
+                   required
+-                  value={loginPassword}
++                  name="password" autoComplete="current-password" value={loginPassword}
+                   onChange={(e) => setLoginPassword(e.target.value)}
+                   placeholder="رمز عبور حساب خود را وارد کنید"
+@@ -387,5 +393,5 @@
+                     maxLength={32}
+                     pattern="[a-zA-Z0-9._-]{3,32}"
+-                    value={username}
++                    name="username" autoComplete="username" value={username}
+                     onChange={(e) => setUsername(e.target.value)}
+                     placeholder="۳ تا ۳۲ نویسه لاتین"
+@@ -441,5 +447,5 @@
+                   required
+                   minLength={12}
+-                  value={regPassword}
++                  name="password" autoComplete="new-password" value={regPassword}
+                   onChange={(e) => setRegPassword(e.target.value)}
+                   placeholder="حداقل ۱۲ کاراکتر"
+--- a/src/components/PropertyCard.tsx
++++ b/src/components/PropertyCard.tsx
+@@ -192,4 +192,8 @@
+       </div>
+ 
++      <div className="px-5 pb-3 flex items-center gap-2 text-xs">
++        {property.consultantPhoto && <img src={property.consultantPhoto} alt="" className="w-8 h-8 rounded-full object-cover"/>}
++        <span>{property.consultantName}</span><span dir="ltr" className="mr-auto">{property.consultantPhone}</span>
++      </div>
+       {/* Price Footer */}
+       <div className="px-5 py-3.5 bg-white border-t border-slate-200/80 flex items-center justify-between gap-3">
+--- a/src/components/PropertyDetailPage.tsx
++++ b/src/components/PropertyDetailPage.tsx
+@@ -471,5 +471,5 @@
+               <div className="flex items-center gap-3">
+                 <div className="w-10 h-10 rounded-full bg-white border border-[#D9A441]/60 flex items-center justify-center text-[#D9A441]">
+-                  <User className="w-5 h-5" />
++                  {property.consultantPhoto ? <img src={property.consultantPhoto} alt={property.consultantName} className="w-full h-full rounded-full object-cover"/> : <User className="w-5 h-5" />}
+                 </div>
+                 <div>
+--- a/src/data/blogArticles.ts
++++ b/src/data/blogArticles.ts
+@@ -1,3 +1,4 @@
+ export type BlogCategory =
++  | 'اخبار'
+   | 'خرید و فروش'
+   | 'قوانین سند و ثبت'
+@@ -19,4 +20,5 @@
+ 
+ export const BLOG_CATEGORIES: BlogCategory[] = [
++  'اخبار',
+   'خرید و فروش',
+   'قوانین سند و ثبت',
+--- a/src/types.ts
++++ b/src/types.ts
+@@ -33,4 +33,5 @@
+   consultantName: string;
+   consultantPhone: string;
++  consultantPhoto?: string;
+   status: PropertyStatus;
+   featured: boolean;
+@@ -49,4 +50,5 @@
+   specialty: string;
+   licenseCode?: string;
++  photoUrl?: string;
+   status: ConsultantStatus;
+   createdAt: string;
+--- a/worker/auth.test.ts
++++ b/worker/auth.test.ts
+@@ -58,5 +58,5 @@
+ function cookies(response: Response) { return response.headers.getSetCookie().map(c => c.split(';')[0]).join('; '); }
+ 
+-test('real schema: registration is atomic, starts pending, creates session without email or Turnstile, then admin can approve', async (t) => {
++test('real schema: registration is atomic, starts active, creates session without email or Turnstile, and property approval stays mandatory', async (t) => {
+   const { db, env } = fixture();
+   t.after(() => db.close());
+@@ -64,6 +64,6 @@
+   assert.equal(register.status, 201, await register.clone().text());
+   const { user, pendingApproval } = await register.json() as { user: { id: string; status: string }; pendingApproval: boolean };
+-  assert.equal(pendingApproval, true);
+-  assert.equal(user.status, 'pending');
++  assert.equal(pendingApproval, false);
++  assert.equal(user.status, 'active');
+   const row = db.prepare('SELECT * FROM users WHERE id=?').get(user.id)!;
+   assert.equal(row.full_name, account.fullName);
+@@ -76,11 +76,13 @@
+   assert.equal((await call(env, agentHost, '/api/auth/me', 'GET', undefined, agentCookies)).status, 200);
+   assert.equal((await call(env, agentHost, '/api/consultant/properties', 'GET', undefined, agentCookies)).status, 200);
+-  assert.equal((await call(env, agentHost, '/api/consultant/properties', 'POST', { title: 'not public' }, agentCookies)).status, 403);
+-  assert.equal((await call(env, agentHost, '/api/upload', 'POST', {}, agentCookies)).status, 403);
++  const property = await call(env, agentHost, '/api/consultant/properties', 'POST', {title:'Fixture property',category:'sale',neighborhood:'Test',area:100}, agentCookies);
++  assert.equal(property.status,201,await property.clone().text());
++  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM properties WHERE status='pending'").get()?.count,1);
++  assert.equal(((await (await call(env,'sepantamelk.com','/api/properties')).json()) as {properties:unknown[]}).properties.length,0);
+   assert.equal((await call(env, agentHost, '/api/admin/users', 'GET', undefined, agentCookies)).status, 403);
+   assert.equal((await call(env, agentHost, '/api/auth/consultant/register', 'POST', account)).status, 409);
+   const login = await call(env, agentHost, '/api/auth/consultant/login', 'POST', { identifier: account.username, password });
+   assert.equal(login.status, 200, await login.clone().text());
+-  assert.equal((await login.json() as { pendingApproval: boolean }).pendingApproval, true);
++  assert.equal((await login.json() as { pendingApproval: boolean }).pendingApproval, false);
+   const status = await call(env, adminHost, '/api/auth/admin/status');
+   assert.equal((await status.json() as { secretLoginAvailable: boolean }).secretLoginAvailable, true);
+@@ -94,5 +96,5 @@
+   const overview = await call(env, adminHost, '/api/admin/overview', 'GET', undefined, adminCookies);
+   assert.equal(overview.status, 200);
+-  assert.ok((await overview.json() as { consultants: { id: string; status: string }[] }).consultants.some(a => a.id === user.id && a.status === 'pending'));
++  assert.ok((await overview.json() as { consultants: { id: string; status: string }[] }).consultants.some(a => a.id === user.id && a.status === 'active'));
+   assert.equal((await call(env, adminHost, '/api/admin/users/' + user.id + '/status', 'PATCH', { status: 'active' }, adminCookies)).status, 200);
+   assert.equal(db.prepare('SELECT status FROM users WHERE id=?').get(user.id)?.status, 'active');
+@@ -146,2 +148,39 @@
+   assert.equal((await call(env, agentHost, '/api/auth/consultant/login', 'POST', { identifier: account.username, password })).status, 403);
+ });
++
++test('profile photo ownership and public property consultant attribution', async t=>{
++  const {db,env}=fixture(); t.after(()=>db.close());
++  const reg=await call(env,agentHost,'/api/auth/consultant/register','POST',account);
++  assert.equal(reg.status,201);const {user}=await reg.json() as {user:{id:string}};const c=cookies(reg);
++  const profile={fullName:'Updated Agent',phone:'09120001235',specialty:'Sales',photoKey:'not-owned.jpg'};
++  assert.equal((await call(env,agentHost,'/api/consultant/profile','PUT',profile,c)).status,400);
++  assert.equal((await call(env,agentHost,'/api/consultant/profile','PUT',{...profile,photoKey:''},c)).status,200);
++  const r=await call(env,agentHost,'/api/consultant/properties','POST',{title:'Profile test property',category:'sale',neighborhood:'Test',area:100},c);
++  assert.equal(r.status,201);db.prepare("UPDATE properties SET status='approved' WHERE consultant_id=?").run(user.id);
++  const response=await call(env,'sepantamelk.com','/api/properties');
++  assert.equal(response.status,200);const {properties}=await response.json() as {properties:any[]};
++  assert.equal(properties[0].consultantName,'Updated Agent');assert.equal(properties[0].consultantPhone,'09120001235');
++  assert.equal((await call(env,'sepantamelk.com','/api/agent-photo/'+user.id)).status,404);
++});
++
++test('CMS overrides existing blog, hides/deletes/restores and creates news without exposing drafts', async t=>{
++ const {db,env}=fixture();t.after(()=>db.close());
++ const publicHost='sepantamelk.com';
++ const initial=await call(env,publicHost,'/api/cms/blog');assert.equal(initial.status,200);
++ const {articles}=await initial.json() as {articles:any[]};assert.equal(articles.length,20);const first=articles[0];
++ assert.equal((await call(env,adminHost,'/api/admin/news')).status,403);
++ t.mock.method(globalThis,'fetch',async()=>new Response(JSON.stringify({success:true,hostname:adminHost})));
++ const login=await call(env,adminHost,'/api/auth/admin/login','POST',{identifier:env.ADMIN_USERNAME,password:env.ADMIN_PASSWORD,turnstileToken:'fixture'});
++ assert.equal(login.status,200);const c=cookies(login);const path='/api/admin/news/'+first.slug;
++ assert.equal((await call(env,adminHost,path,'PUT',{...first,title:'Updated title',status:'published'},c)).status,200);
++ const published=async()=>((await (await call(env,publicHost,'/api/cms/blog')).json()) as {articles:any[]}).articles;
++ assert.equal((await published()).find(x=>x.slug===first.slug).title,'Updated title');
++ assert.equal((await call(env,adminHost,path,'PUT',{...first,status:'hidden'},c)).status,200);assert.ok(!(await published()).some(x=>x.slug===first.slug));
++ assert.equal((await call(env,adminHost,path,'DELETE',undefined,c)).status,200);assert.ok(!(await published()).some(x=>x.slug===first.slug));
++ assert.equal((await call(env,adminHost,path,'PUT',{...first,status:'published'},c)).status,200);assert.equal((await published()).length,20);
++ const news={...first,slug:'fixture-news',title:'News',category:'اخبار',status:'draft'};
++ assert.equal((await call(env,adminHost,'/api/admin/news','POST',news,c)).status,201);
++ assert.equal((await published()).length,20);
++ assert.equal((await call(env,adminHost,'/api/admin/news/fixture-news','PUT',{...news,status:'published'},c)).status,200);
++ assert.equal((await published()).length,21);
++});
+--- a/worker/index.ts
++++ b/worker/index.ts
+@@ -1,2 +1,3 @@
++import { listArticles, parseArticle, saveArticle } from './blog';
+ type Portal = 'public' | 'admin' | 'agent' | 'unknown';
+ type Role = 'admin' | 'agent';
+@@ -606,4 +607,7 @@
+   const property = mapProperty(row);
+   delete property.adminNote;
++  if (row.agent_name) property.consultantName = String(row.agent_name);
++  if (row.agent_phone) property.consultantPhone = String(row.agent_phone);
++  if (row.agent_photo) property.consultantPhoto = '/api/agent-photo/' + encodeURIComponent(String(row.consultant_id));
+   return property;
+ }
+@@ -714,6 +718,6 @@
+       env.DB.prepare('SELECT * FROM properties ORDER BY created_at DESC').all<Record<string, unknown>>(),
+       env.DB.prepare(
+-        `SELECT u.id, u.full_name AS fullName, u.email, u.username, u.status, a.phone, a.specialty, a.license_code AS licenseCode
+-         FROM users u LEFT JOIN agents a ON a.user_id = u.id WHERE u.role = 'agent' ORDER BY u.created_at DESC`,
++        `SELECT u.id, u.full_name AS fullName, u.email, u.username, u.status, a.phone, a.specialty, a.license_code AS licenseCode, s.key AS photoKey
++         FROM users u LEFT JOIN agents a ON a.user_id = u.id LEFT JOIN application_settings s ON s.key='agent.photo.'||u.id WHERE u.role = 'agent' ORDER BY u.created_at DESC`,
+       ).all<Record<string, unknown>>(),
+       env.DB.prepare('SELECT * FROM inquiries ORDER BY created_at DESC').all<Record<string, unknown>>(),
+@@ -731,4 +735,6 @@
+         specialty: agent.specialty || '',
+         status: agent.status,
++        licenseCode: agent.licenseCode || '',
++        photoUrl: agent.photoKey ? '/api/agent-photo/'+agent.id : '',
+       })),
+       inquiries: inquiries.results,
+@@ -1245,19 +1251,24 @@
+ 
+   if (pathname === '/api/admin/news' && request.method === 'GET') {
+-    const articles = await env.DB.prepare('SELECT * FROM news_articles ORDER BY updated_at DESC').all();
+-    return json({ articles: articles.results });
+-  }
+-  if (pathname === '/api/admin/news' && request.method === 'POST') {
+-    const body = await readJsonBody<Record<string, unknown>>(request);
+-    const title = normalizeText(body?.title, 180);
+-    const slug = normalizeText(body?.slug, 180).toLowerCase();
+-    if (!title || !/^[a-z0-9-]{2,180}$/.test(slug)) return error('A title and valid URL slug are required.');
+-    const id = randomId('news');
+-    const now = new Date().toISOString();
+-    await env.DB.prepare(
+-      `INSERT INTO news_articles (id, slug, title, summary, body, status, author_id, created_at, updated_at)
+-       VALUES (?, ?, ?, ?, ?, 'draft', ?, ?, ?)`,
+-    ).bind(id, slug, title, normalizeText(body?.summary, 500), normalizeText(body?.body, 50_000), session!.id, now, now).run();
+-    return json({ id, status: 'draft' }, 201);
++    return json({ articles: await listArticles(env.DB, true) });
++  }
++  const newsMatch = pathname.match(/^\/api\/admin\/news\/([a-z0-9-]{2,180})$/);
++  if ((pathname === '/api/admin/news' && request.method === 'POST') || (newsMatch && request.method === 'PUT')) {
++    const { value: body, tooLarge } = await readBoundedJsonBody<Record<string, unknown>>(request, 256_000);
++    if (tooLarge) return error('حجم متن بیش از حد مجاز است.', 413);
++    const slug = newsMatch?.[1] || normalizeText(body?.slug,180).toLowerCase();
++    const article = parseArticle(body, slug);
++    if (!article) return error('اطلاعات مقاله نامعتبر است.');
++    const existing = (await listArticles(env.DB,true)).find(a => a.slug === slug);
++    if (request.method === 'POST' && existing) return error('نشانی مقاله تکراری است.',409);
++    if (request.method === 'PUT' && !existing) return error('مقاله یافت نشد.',404);
++    await saveArticle(env.DB,article,session!.id);
++    return json({article},request.method === 'POST' ? 201 : 200);
++  }
++  if (newsMatch && request.method === 'DELETE') {
++    const article = (await listArticles(env.DB,true)).find(a => a.slug === newsMatch[1]);
++    if (!article) return error('مقاله یافت نشد.',404);
++    await saveArticle(env.DB,{...article,status:'deleted'},session!.id);
++    return json({deleted:true});
+   }
+ 
+@@ -1423,8 +1434,8 @@
+     const profile = await env.DB.prepare(
+       `SELECT u.id, u.full_name AS fullName, u.email, u.username, u.status, a.phone,
+-              a.specialty, a.license_code AS licenseCode
+-       FROM users u JOIN agents a ON a.user_id=u.id WHERE u.id=?`,
++              a.specialty, a.license_code AS licenseCode, s.value_json AS photoKeyJson
++       FROM users u JOIN agents a ON a.user_id=u.id LEFT JOIN application_settings s ON s.key='agent.photo.'||u.id WHERE u.id=?`,
+     ).bind(agentId).first<Record<string, unknown>>();
+-    return profile ? json({ profile }) : error('Agent profile not found.', 404);
++    return profile ? json({ profile: {...profile, photoKey: profile.photoKeyJson ? JSON.parse(String(profile.photoKeyJson)) : '', photoUrl: profile.photoKeyJson ? '/api/agent-photo/'+agentId : ''} }) : error('Agent profile not found.', 404);
+   }
+ 
+@@ -1437,8 +1448,22 @@
+       return error('Profile details are invalid.');
+     }
+-    await env.DB.prepare('UPDATE users SET full_name=?, updated_at=? WHERE id=? AND role=\'agent\'')
+-      .bind(fullName, new Date().toISOString(), agentId).run();
+-    await env.DB.prepare('UPDATE agents SET phone=?, specialty=? WHERE user_id=?')
+-      .bind(phone, specialty, agentId).run();
++    const now = new Date().toISOString();
++    const statements = [
++      env.DB.prepare("UPDATE users SET full_name=?, updated_at=? WHERE id=? AND role='agent'").bind(fullName, now, agentId),
++      env.DB.prepare('UPDATE agents SET phone=?, specialty=? WHERE user_id=?').bind(phone, specialty, agentId),
++      env.DB.prepare('UPDATE properties SET consultant_name=?, consultant_phone=? WHERE consultant_id=?').bind(fullName, phone, agentId),
++    ];
++    if (typeof body?.photoKey === 'string') {
++      if (body.photoKey) {
++        const asset = await env.DB.prepare("SELECT object_key FROM media_assets WHERE object_key=? AND owner_id=? AND mime_type='image/jpeg' AND size_bytes<1000000 AND property_id IS NULL").bind(body.photoKey, agentId).first();
++        if (!asset) return error('تصویر پروفایل معتبر نیست.', 400);
++        statements.push(env.DB.prepare("INSERT INTO application_settings (key,value_json,updated_by,updated_at) VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by").bind('agent.photo.'+agentId,JSON.stringify(body.photoKey),agentId,now));
++      } else statements.push(env.DB.prepare('DELETE FROM application_settings WHERE key=?').bind('agent.photo.'+agentId));
++    }
++    if (!env.DB.batch) return error('ذخیره پروفایل موقتاً در دسترس نیست.',503);
++    try { await env.DB.batch(statements); } catch (cause) {
++      if (cause instanceof Error && /unique|constraint/i.test(cause.message)) return error('شماره تماس قبلاً ثبت شده است.',409);
++      throw cause;
++    }
+     return json({ updated: true });
+   }
+@@ -1769,5 +1794,5 @@
+         env.DB.prepare(
+           `INSERT INTO users (id, full_name, email, username, password_hash, role, status, email_verified, created_at, updated_at)
+-           VALUES (?, ?, ?, ?, ?, 'agent', 'pending', 0, ?, ?)`,
++           VALUES (?, ?, ?, ?, ?, 'agent', 'active', 0, ?, ?)`,
+         ).bind(id, fullName, email, username, passwordHash, now, now),
+         env.DB.prepare(
+@@ -1783,7 +1808,7 @@
+     }
+     return json({
+-      user: { id, name: fullName, email, username, phone, specialty, role: 'consultant', status: 'pending' },
+-      pendingApproval: true,
+-      message: 'ثبت‌نام انجام شد. تا تایید مدیر می‌توانید کارتابل خصوصی خود را مشاهده کنید.',
++      user: { id, name: fullName, email, username, phone, specialty, role: 'consultant', status: 'active' },
++      pendingApproval: false,
++      message: 'ثبت‌نام انجام شد. اکنون می‌توانید فایل ملکی ثبت کنید.',
+     }, 201, sessionCookieHeaders('agent', token));
+   }
+@@ -1889,4 +1914,6 @@
+   }
+ 
++  if (pathname === '/api/cms/blog' && request.method === 'GET') return json({articles: await listArticles(env.DB,false)});
++
+   if ((pathname === '/api/properties' || pathname === '/api/v1/properties') && request.method === 'GET') {
+     const category = url.searchParams.get('category');
+@@ -1894,8 +1921,11 @@
+     const featuredOnly = url.searchParams.get('featured') === 'true';
+     const result = await env.DB.prepare(
+-      `SELECT * FROM properties WHERE status='approved'
++      `SELECT p.*, u.full_name AS agent_name, a.phone AS agent_phone, s.key AS agent_photo
++       FROM properties p LEFT JOIN users u ON u.id=p.consultant_id AND u.role='agent' AND u.status='active'
++       LEFT JOIN agents a ON a.user_id=u.id LEFT JOIN application_settings s ON s.key='agent.photo.'||u.id
++       WHERE p.status='approved'
+        AND (? IS NULL OR category=?) AND (?=0 OR featured=1)
+-       AND (?='' OR lower(title || ' ' || city || ' ' || neighborhood || ' ' || code) LIKE ?)
+-       ORDER BY featured DESC, is_new DESC, created_at DESC LIMIT 200`,
++       AND (?='' OR lower(p.title || ' ' || p.city || ' ' || p.neighborhood || ' ' || p.code) LIKE ?)
++       ORDER BY p.featured DESC, p.is_new DESC, p.created_at DESC LIMIT 200`,
+     ).bind(category, category, Number(featuredOnly), search, `%${search}%`).all<Record<string, unknown>>();
+     return json({ properties: result.results.map(mapPublicProperty) });
+@@ -1904,5 +1934,8 @@
+   const propertyMatch = pathname.match(/^\/api\/(?:v1\/)?properties\/([^/]+)$/);
+   if (propertyMatch && request.method === 'GET') {
+-    const row = await env.DB.prepare(`SELECT * FROM properties WHERE id=? AND status='approved'`)
++    const row = await env.DB.prepare(`SELECT p.*, u.full_name AS agent_name, a.phone AS agent_phone, s.key AS agent_photo
++      FROM properties p LEFT JOIN users u ON u.id=p.consultant_id AND u.role='agent' AND u.status='active'
++      LEFT JOIN agents a ON a.user_id=u.id LEFT JOIN application_settings s ON s.key='agent.photo.'||u.id
++      WHERE p.id=? AND p.status='approved'`)
+       .bind(decodeURIComponent(propertyMatch[1])).first<Record<string, unknown>>();
+     return row ? json({ property: mapPublicProperty(row) }) : error('ملک مورد نظر یافت نشد.', 404);
+@@ -1948,4 +1981,17 @@
+       })),
+     });
++  }
++
++  const agentPhoto = pathname.match(/^\/api\/agent-photo\/([a-zA-Z0-9_-]+)$/);
++  if (agentPhoto && request.method === 'GET') {
++    const asset = await env.DB.prepare(`SELECT m.object_key AS objectKey FROM users u
++      JOIN application_settings s ON s.key='agent.photo.'||u.id
++      JOIN media_assets m ON m.object_key=json_extract(s.value_json,'$') AND m.owner_id=u.id
++      WHERE u.id=? AND u.role='agent' AND m.mime_type='image/jpeg' AND m.size_bytes<1000000
++        AND (u.status='active' OR ?=1 OR u.id=?)`).bind(agentPhoto[1],Number(session?.role==='admin'),session?.id||'').first<{objectKey:string}>();
++    if (!asset) return error('تصویر یافت نشد.',404);
++    const photo = await env.MEDIA_BUCKET.get(asset.objectKey);
++    if (!photo) return error('تصویر یافت نشد.',404);
++    return new Response(photo.body,{headers:{'Content-Type':'image/jpeg','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
+   }
+ 
+--- /dev/null
++++ b/worker/blog.ts
+@@ -0,0 +1,37 @@
++import { BLOG_ARTICLES, BLOG_CATEGORIES, type BlogArticle } from '../src/data/blogArticles';
++
++export type ManagedArticle = BlogArticle & { status: 'published' | 'draft' | 'hidden' | 'deleted'; seoTitle?: string; seoDescription?: string };
++type Row = { id: string; slug: string; title: string; summary: string; body: string; status: string };
++type DB = { prepare(sql: string): { all<T>(): Promise<{results: T[]}>; bind(...args: unknown[]): {run(): Promise<unknown>} } };
++const str = (x: unknown, max: number) => typeof x === 'string' ? x.trim().slice(0,max) : '';
++export function parseArticle(value: unknown, slug: string): ManagedArticle | null {
++  if (!value || typeof value !== 'object' || !/^[a-z0-9-]{2,180}$/.test(slug)) return null;
++  const v = value as Record<string, unknown>, title = str(v.title,180), status = v.status;
++  if (!title || !['published','draft','hidden','deleted'].includes(String(status))) return null;
++  const category = BLOG_CATEGORIES.find(c => c === v.category);
++  if (!category) return null;
++  const image = str(v.image,2048);
++  if (image && !/^\/(?:src\/assets\/images|assets|api\/v1\/media\/file)\/[a-zA-Z0-9._/-]+$/.test(image) && !/^https:\/\/[^\s]+$/.test(image)) return null;
++  const sections = Array.isArray(v.sections) ? v.sections.slice(0,30).flatMap(x => x && typeof x === 'object' ? [{heading:str(x.heading,200),body:str(x.body,12000)}] : []).filter(x => x.body) : [];
++  if (status === 'published' && !sections.length) return null;
++  return { id: 'news-'+slug, slug, title, status: status as ManagedArticle['status'], category, summary:str(v.summary,1000), readTime:str(v.readTime,50), legalBasis:str(v.legalBasis,1000), image, sections, keyTakeaways:Array.isArray(v.keyTakeaways) ? v.keyTakeaways.slice(0,30).map(x=>str(x,1000)).filter(Boolean) : [], seoTitle:str(v.seoTitle,180), seoDescription:str(v.seoDescription,320) };
++}
++export async function listArticles(db: DB, admin: boolean): Promise<ManagedArticle[]> {
++  const records = await db.prepare('SELECT id,slug,title,summary,body,status FROM news_articles ORDER BY updated_at DESC').all<Row>();
++  const items = new Map<string, ManagedArticle>(BLOG_ARTICLES.map(a=>[a.slug,{...a,status:'published'}]));
++  for (const row of records.results) {
++    const seed = items.get(row.slug);
++    let data: unknown;
++    try { data=JSON.parse(row.body); } catch { data=null; }
++    const status = ['published','draft','hidden','deleted'].includes(row.status) ? row.status : 'hidden';
++    const parsed = parseArticle({...(seed||{}),...(data && typeof data==='object' && !Array.isArray(data) ? data : {sections:[{heading:'',body:row.body}]}),title:row.title,summary:row.summary,status,category:(data as any)?.category || seed?.category || 'اخبار'},row.slug);
++    // A saved non-public override must never fall back to its original static article.
++    if (parsed) items.set(row.slug,parsed); else items.delete(row.slug);
++  }
++  return [...items.values()].filter(a=>admin || a.status==='published');
++}
++export async function saveArticle(db: DB, article: ManagedArticle, actor: string) {
++  const now=new Date().toISOString();
++  await db.prepare(`INSERT INTO news_articles (id,slug,title,summary,body,status,author_id,published_at,created_at,updated_at)
++  VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(slug) DO UPDATE SET title=excluded.title,summary=excluded.summary,body=excluded.body,status=excluded.status,published_at=CASE WHEN excluded.status='published' THEN COALESCE(news_articles.published_at,excluded.published_at) ELSE NULL END,updated_at=excluded.updated_at`).bind(crypto.randomUUID(),article.slug,article.title,article.summary,JSON.stringify(article),article.status,actor,article.status==='published'?now:null,now,now).run();
++}
+--- /dev/null
++++ b/src/components/NewsManagementPanel.tsx
+@@ -0,0 +1,36 @@
++import { useEffect, useState } from 'react';
++import { BLOG_CATEGORIES, type BlogArticle } from '../data/blogArticles';
++import { apiFetch } from '../utils/format';
++type Article = BlogArticle & {status:'published'|'draft'|'hidden'|'deleted';seoTitle?:string;seoDescription?:string};
++const blank = ():Article => ({id:'',slug:'',title:'',summary:'',category:'اخبار',readTime:'',legalBasis:'',image:'',sections:[{heading:'',body:''}],keyTakeaways:[],status:'draft'});
++const field='w-full border border-slate-300 rounded-lg p-2 bg-white text-sm';
++const action='px-3 py-2 rounded-lg border border-slate-300 text-sm font-semibold hover:bg-slate-100 disabled:opacity-50';
++export function NewsManagementPanel(){
++  const [items,setItems]=useState<Article[]>([]),[form,setForm]=useState<Article|null>(null),[original,setOriginal]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[query,setQuery]=useState('');
++  async function refresh(){const data=await apiFetch<{articles:Article[]}>('/api/admin/news');setItems(data.articles)}
++  useEffect(()=>{refresh().catch(e=>setMessage(e.message))},[]);
++  const update=(part:Partial<Article>)=>setForm(old=>old?{...old,...part}:old);
++  async function act(fn:()=>Promise<unknown>){setBusy(true);setMessage('');try{await fn();await refresh();setMessage('تغییرات ذخیره شد.')}catch(e){setMessage(e instanceof Error?e.message:'خطا در ذخیره تغییرات')}finally{setBusy(false)}}
++  async function save(){if(!form)return;await act(async()=>{await apiFetch(original?'/api/admin/news/'+original:'/api/admin/news',{method:original?'PUT':'POST',body:JSON.stringify(form)});setForm(null)})}
++  async function state(a:Article,status:Article['status']){await act(()=>apiFetch('/api/admin/news/'+a.slug,{method:status==='deleted'?'DELETE':'PUT',...(status==='deleted'?{}:{body:JSON.stringify({...a,status})})}))}
++  async function upload(file:File){if(!file || file.type!=='image/jpeg'||file.size>=1000000){setMessage('تصویر JPEG و کوچک‌تر از یک مگابایت انتخاب کنید.');return}setBusy(true);try{const dataUrl=await new Promise<string>((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result));r.onerror=reject;r.readAsDataURL(file)});const result=await apiFetch<{url:string}>('/api/v1/media/upload',{method:'POST',body:JSON.stringify({filename:file.name,dataUrl})});update({image:result.url});setMessage('تصویر آماده ذخیره است.')}catch(e){setMessage(e instanceof Error?e.message:'خطا در بارگذاری تصویر')}finally{setBusy(false)}}
++  const labels={published:'منتشرشده',draft:'پیش‌نویس',hidden:'پنهان',deleted:'حذف‌شده'};
++  return <section dir="rtl" className="space-y-5 rounded-xl bg-white border border-slate-200 p-4 sm:p-6">
++    <div className="flex flex-wrap justify-between items-center gap-3"><h2 className="font-bold text-lg">مدیریت اخبار و وبلاگ</h2><button className="bg-[#009F9B] text-white px-4 py-2 rounded-lg" disabled={busy} onClick={()=>{setOriginal('');setForm(blank())}}>افزودن مطلب جدید</button></div>
++    {message&&<p role="status" className="bg-slate-100 p-3 rounded-lg text-sm">{message}</p>}
++    {form&&<form className="space-y-3 border p-4 rounded-xl" onSubmit={e=>{e.preventDefault();void save()}}>
++      <div className="grid sm:grid-cols-2 gap-3">{([['title','عنوان'],['slug','نشانی انگلیسی (مثال: market-news)'],['readTime','زمان مطالعه'],['legalBasis','مستند قانونی (اختیاری)'],['seoTitle','عنوان سئو'],['seoDescription','توضیح سئو'],['image','نشانی تصویر']] as const).map(([k,label])=><label key={k} className="text-sm">{label}<input className={field} value={form[k]||''} required={k==='title'||k==='slug'} readOnly={k==='slug'&&!!original} onChange={e=>update({[k]:e.target.value})}/></label>)}
++      <label className="text-sm">دسته<select className={field} value={form.category} onChange={e=>update({category:e.target.value as Article['category']})}>{BLOG_CATEGORIES.map(c=><option key={c}>{c}</option>)}</select></label>
++      <label className="text-sm">وضعیت<select className={field} value={form.status} onChange={e=>update({status:e.target.value as Article['status']})}>{Object.entries(labels).filter(([k])=>k!=='deleted'||form.status==='deleted').map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
++      <label className="text-sm">بارگذاری تصویر<input type="file" accept="image/jpeg" className={field} disabled={busy} onChange={e=>{const f=e.target.files?.[0];if(f)void upload(f)}}/></label></div>
++      {form.image&&<img src={form.image} alt="" className="h-24 rounded-lg object-cover"/>}
++      <label className="block text-sm">خلاصه<textarea className={field} rows={3} value={form.summary} onChange={e=>update({summary:e.target.value})}/></label>
++      {form.sections.map((s,i)=><div key={i} className="space-y-2 border p-3 rounded-lg"><input className={field} placeholder="تیتر بخش" value={s.heading} onChange={e=>update({sections:form.sections.map((x,j)=>j===i?{...x,heading:e.target.value}:x)})}/><textarea className={field} rows={5} placeholder="متن بخش" value={s.body} onChange={e=>update({sections:form.sections.map((x,j)=>j===i?{...x,body:e.target.value}:x)})}/><button type="button" className={action} onClick={()=>update({sections:form.sections.filter((_,j)=>j!==i)})}>حذف بخش</button></div>)}
++      <button type="button" className={action} onClick={()=>update({sections:[...form.sections,{heading:'',body:''}]})}>افزودن بخش متن</button>
++      <label className="block text-sm">نکات کلیدی (هر نکته در یک خط)<textarea className={field} rows={4} value={form.keyTakeaways.join('\n')} onChange={e=>update({keyTakeaways:e.target.value.split('\n')})}/></label>
++      <div className="flex gap-2"><button className="bg-[#009F9B] text-white px-4 py-2 rounded-lg disabled:opacity-50" disabled={busy}>ذخیره مطلب</button><button type="button" className={action} onClick={()=>setForm(null)}>انصراف</button></div>
++    </form>}
++    <input className={field} placeholder="جستجوی اخبار و مقاله‌ها" value={query} onChange={e=>setQuery(e.target.value)}/>
++    <div className="divide-y">{items.filter(a=>a.title.includes(query)||a.slug.includes(query)).map(a=><article key={a.slug} className="py-3 flex flex-wrap items-center gap-3"><div className="flex-1 min-w-48"><h3 className="font-semibold">{a.title}</h3><span className="text-xs text-slate-600">{a.category} · {labels[a.status]}</span></div><div className="flex flex-wrap gap-2"><button className={action} disabled={busy} onClick={()=>{setOriginal(a.slug);setForm({...a});window.scrollTo({top:0,behavior:'smooth'})}}>ویرایش</button>{a.status==='published'?<button className={action} disabled={busy} onClick={()=>void state(a,'hidden')}>پنهان</button>:<button className={action} disabled={busy} onClick={()=>void state(a,'published')}>انتشار / بازیابی</button>}{a.status!=='deleted'&&<button className={action+' text-red-700'} disabled={busy} onClick={()=>{if(window.confirm('مطلب از سایت حذف شود؟ بازیابی آن از پنل ممکن است.'))void state(a,'deleted')}}>حذف</button>}</div></article>)}</div>
++  </section>
++}
+--- /dev/null
++++ b/src/utils/useBlogArticles.ts
+@@ -0,0 +1,14 @@
++import { useEffect, useState } from 'react';
++import type { BlogArticle } from '../data/blogArticles';
++import { apiFetch } from './format';
++export function useBlogArticles() {
++  const [articles,setArticles]=useState<BlogArticle[]>([]);
++  const [loading,setLoading]=useState(true);
++  const [error,setError]=useState(false);
++  useEffect(()=>{
++    let active=true;
++    apiFetch<{articles:BlogArticle[]}>('/api/cms/blog',{cache:'no-store'}).then(data=>{if(active)setArticles(data.articles)}).catch(()=>{if(active)setError(true)}).finally(()=>{if(active)setLoading(false)});
++    return ()=>{active=false};
++  },[]);
++  return {articles,loading,error};
++}
