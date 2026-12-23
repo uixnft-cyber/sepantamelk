@@ -9,10 +9,10 @@ interface FooterProps {
 export function Footer({ onNavigate, officePhone }: FooterProps) {
   const [logoError, setLogoError] = useState(false);
   const linkClass =
-    'text-sm text-white/80 hover:text-[#D9A441] transition-colors cursor-pointer whitespace-nowrap';
+    'text-sm text-white hover:text-[#D4AF37] transition-colors cursor-pointer whitespace-nowrap';
 
   return (
-    <footer className="bg-[#454545] text-white border-t-2 border-[#D9A441] mt-16 pb-16 md:pb-0">
+    <footer className="bg-[#454545] text-white border-t-2 border-[#D4AF37] mt-16 pb-16 md:pb-0">
       <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-12">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-10">
           <div className="md:col-span-2 space-y-4">
@@ -29,10 +29,10 @@ export function Footer({ onNavigate, officePhone }: FooterProps) {
             ) : (
               <h2 className="text-xl font-bold text-white">املاک سپنتا</h2>
             )}
-            <p className="text-sm text-white/75 leading-relaxed max-w-md">
+            <p className="text-sm text-white leading-relaxed max-w-md">
               مرجع تخصصی معاملات املاک مسکونی، اداری، زمین و مستغلات با ارزیابی تخصصی و استعلام دقیق مدارک فایل‌ها پیش از انتشار عمومی.
             </p>
-            <div className="pt-1 text-xs text-white/75 space-y-1.5 leading-relaxed">
+            <div className="pt-1 text-xs text-white space-y-1.5 leading-relaxed">
               <p>
                 نشانی دفتر مرکزی: اصفهان، خیابان وحید، ابتدای خیابان خاقانی، روبروی خانه نان، ساختمان سپنتا، طبقه همکف
               </p>
@@ -41,7 +41,7 @@ export function Footer({ onNavigate, officePhone }: FooterProps) {
                 <a
                   href={`tel:${officePhone}`}
                   dir="ltr"
-                  className="tabular-nums font-semibold text-[#D9A441] hover:underline"
+                  className="tabular-nums font-semibold text-[#D4AF37] hover:underline"
                 >
                   {officePhone}
                 </a>
@@ -51,7 +51,7 @@ export function Footer({ onNavigate, officePhone }: FooterProps) {
                 <a
                   href="tel:+989134605450"
                   dir="ltr"
-                  className="tabular-nums font-semibold text-[#D9A441] hover:underline"
+                  className="tabular-nums font-semibold text-[#D4AF37] hover:underline"
                 >
                   +98 913 460 5450
                 </a>
@@ -66,7 +66,7 @@ export function Footer({ onNavigate, officePhone }: FooterProps) {
           </div>
 
           <div className="space-y-3">
-            <h3 className="text-sm font-semibold text-[#D9A441]">صفحات و بخش‌های سایت</h3>
+            <h3 className="text-sm font-semibold text-[#FFFFFF]">صفحات و بخش‌های سایت</h3>
             <ul className="space-y-2">
               <li>
                 <a
@@ -132,7 +132,7 @@ export function Footer({ onNavigate, officePhone }: FooterProps) {
           </div>
 
           <div className="space-y-3">
-            <h3 className="text-sm font-semibold text-[#D9A441]">ارتباط و راهنمای مشتریان</h3>
+            <h3 className="text-sm font-semibold text-[#FFFFFF]">ارتباط و راهنمای مشتریان</h3>
             <ul className="space-y-2">
               <li>
                 <a
@@ -198,7 +198,7 @@ export function Footer({ onNavigate, officePhone }: FooterProps) {
           </div>
         </div>
 
-        <div className="mt-10 pt-6 border-t border-white/15 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-white/65">
+        <div className="mt-10 pt-6 border-t border-white/15 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-white">
           <p>تمامی حقوق مادی و معنوی متعلق به گروه مهندسی و مشاوران املاک سپنتا است.</p>
           <p>ارزیابی حقوقی و استعلام اسناد در کلیه مراحل معامله</p>
         </div>

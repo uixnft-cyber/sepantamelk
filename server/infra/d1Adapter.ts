@@ -423,7 +423,7 @@ export async function hydrateFromD1(): Promise<DatabaseSchema | null> {
     specialty: String(r.specialty),
     licenseCode: r.license_code ? String(r.license_code) : undefined,
     passwordHash: r.password_hash ? String(r.password_hash) : undefined,
-    status: r.status === 'suspended' ? 'suspended' : 'active',
+    status: r.status === 'suspended' ? 'suspended' : r.status === 'pending' ? 'pending' : 'active',
     sessionVersion: Number(r.session_version || 0),
     createdAt: String(r.created_at),
   }));

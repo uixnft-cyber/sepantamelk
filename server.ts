@@ -597,7 +597,7 @@ function extractAuth(req: AuthenticatedRequest): TokenPayload | null {
     const consultant = readDb().consultants.find((item) => item.id === user.id);
     if (
       !consultant ||
-      consultant.status !== 'active' ||
+      !['pending', 'active'].includes(consultant.status) ||
       (consultant.sessionVersion || 0) !== (user.sessionVersion || 0)
     ) return null;
   }
@@ -608,6 +608,11 @@ function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunctio
   const user = extractAuth(req);
   if (!user || user.portal !== getRequestPortal(req)) {
     res.status(401).json({ error: 'لطفاً ابتدا وارد حساب کاربری خود شوید.' });
+    return;
+  }
+  if (user.role === 'consultant' && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) &&
+      readDb().consultants.find(c => c.id === user.id)?.status === 'pending') {
+    res.status(403).json({ error: 'حساب در انتظار تایید مدیر است.' });
     return;
   }
   req.authUser = user;
@@ -632,7 +637,8 @@ function requireConsultant(req: AuthenticatedRequest, res: Response, next: NextF
   }
   const db = readDb();
   const consultant = db.consultants.find((c) => c.id === user.id);
-  if (!consultant || consultant.status === 'suspended') {
+  if (!consultant || consultant.status === 'suspended' ||
+      (consultant.status === 'pending' && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method))) {
     res.status(403).json({ error: 'حساب کاربری مشاور غیرفعال شده است.' });
     return;
   }
@@ -993,7 +999,7 @@ async function startServer() {
 
   app.post('/api/auth/consultant/register', (req, res) => {
     const fullName = sanitizeString(req.body?.fullName, 80);
-    const phone = sanitizeString(req.body?.phone, 20);
+    const phone = sanitizeString(req.body?.phone, 24).replace(/[۰-۹٠-٩]/g, digit => String(digit.charCodeAt(0) % 16)).replace(/[\s-]/g, '');
     const email = sanitizeString(req.body?.email, 120).toLowerCase();
     const username = sanitizeString(req.body?.username, 32);
     const specialty = sanitizeString(req.body?.specialty, 100) || 'مشاور خرید، فروش و اجاره';
@@ -1004,7 +1010,7 @@ async function startServer() {
       res.status(400).json({ error: 'نام و نام خانوادگی معتبر وارد کنید.' });
       return;
     }
-    if (!/^[0-9+\-\s]{8,20}$/.test(phone)) {
+    if (!/^\+?[0-9]{8,15}$/.test(phone)) {
       res.status(400).json({ error: 'شماره تماس معتبر وارد کنید.' });
       return;
     }
@@ -1024,7 +1030,7 @@ async function startServer() {
     const db = readDb();
     if (db.consultants.some((c) =>
       c.email.toLowerCase() === email ||
-      c.phone === phone ||
+      c.phone.replace(/[\s-]/g, '') === phone ||
       c.username?.toLowerCase() === username.toLowerCase()
     )) {
       res.status(409).json({ error: 'ایمیل، شماره تماس یا نام کاربری پیش‌تر ثبت شده است.' });
@@ -1040,13 +1046,23 @@ async function startServer() {
       specialty,
       licenseCode: licenseCode || `SP-${Math.floor(1200 + Math.random() * 800)}`,
       passwordHash: hashPassword(password),
-      status: 'suspended',
+      status: 'pending',
       createdAt: new Date().toISOString(),
     };
 
+    const portal = 'agent';
+    const token = signPortalSession({
+      id: newConsultant.id,
+      role: 'consultant',
+      name: fullName,
+      portal,
+      sessionVersion: newConsultant.sessionVersion || 0,
+    }, getSessionSecret());
     db.consultants.unshift(newConsultant);
     writeDb(db);
-    res.status(202).json({
+    setPortalSession(res, portal, token);
+    res.status(201).json({
+      user: { id: newConsultant.id, role: 'consultant', name: fullName, email, phone, specialty, status: newConsultant.status },
       pendingApproval: true,
       message: 'درخواست ثبت‌نام شما برای تایید مدیر ارسال شد.',
     });
@@ -1100,7 +1116,9 @@ async function startServer() {
         email: consultant.email,
         phone: consultant.phone,
         specialty: consultant.specialty,
+        status: consultant.status,
       },
+      pendingApproval: consultant.status === 'pending',
     });
   });
 
@@ -1150,6 +1168,7 @@ async function startServer() {
         email: c.email,
         phone: c.phone,
         specialty: c.specialty,
+        status: c.status,
       },
     });
   });

@@ -2,7 +2,7 @@ export type PropertyCategory = 'sale' | 'rent' | 'land' | 'other';
 
 export type PropertyStatus = 'pending' | 'approved' | 'rejected';
 
-export type ConsultantStatus = 'active' | 'suspended';
+export type ConsultantStatus = 'pending' | 'active' | 'suspended';
 
 export interface PropertyItem {
   id: string;
@@ -68,6 +68,7 @@ export interface InquiryItem {
 export interface AuthUser {
   id: string;
   role: 'admin' | 'consultant';
+  status?: 'pending' | 'active' | 'suspended';
   name: string;
   email?: string;
   phone?: string;

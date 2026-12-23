@@ -66,6 +66,7 @@ export function AdminPortal({
   onPublicDataChanged,
 }: AdminPortalProps) {
   const [needsSetup, setNeedsSetup] = useState<boolean | null>(null);
+  const [secretLoginAvailable, setSecretLoginAvailable] = useState(false);
   const [bootstrapKey, setBootstrapKey] = useState('');
   const [adminFullName, setAdminFullName] = useState('');
   const [adminEmail, setAdminEmail] = useState('');
@@ -127,8 +128,8 @@ export function AdminPortal({
 
   useEffect(() => {
     if (!isAdmin) {
-      apiFetch<{ needsSetup: boolean }>('/api/auth/admin/status')
-        .then((res) => setNeedsSetup(res.needsSetup))
+      apiFetch<{ needsSetup: boolean; secretLoginAvailable?: boolean }>('/api/auth/admin/status')
+        .then((res) => { setNeedsSetup(res.needsSetup); setSecretLoginAvailable(res.secretLoginAvailable === true); })
         .catch(() => setNeedsSetup(false));
     }
   }, [isAdmin]);
@@ -336,7 +337,7 @@ export function AdminPortal({
         },
         token,
       );
-      setConsultants((prev) => prev.map((item) => (item.id === c.id ? res.consultant : item)));
+      setConsultants((prev) => prev.map((item) => (item.id === c.id ? { ...item, ...res.consultant } : item)));
       setFeedbackBanner(
         nextStatus === 'active'
           ? `دسترسی مشاور ${c.fullName} فعال شد.`
@@ -600,6 +601,7 @@ export function AdminPortal({
                   className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#009F9B]"
                 />
               </div>
+              {!secretLoginAvailable && (
               <div>
                 <label className="block text-xs font-semibold text-[#454545] mb-1.5">
                   کد تایید دومرحله‌ای
@@ -617,6 +619,7 @@ export function AdminPortal({
                   className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-lg"
                 />
               </div>
+              )}
               <TurnstileChallenge key={`login-${turnstileGeneration}`} onToken={setLoginChallenge} />
               {authError && <p className="text-xs text-red-600 font-semibold">{authError}</p>}
               <button
@@ -1093,6 +1096,8 @@ export function AdminPortal({
                       <td className="py-4 px-4 text-xs font-semibold">
                         {c.status === 'active' ? (
                           <span className="text-[#007E7A]">فعال</span>
+                        ) : c.status === 'pending' ? (
+                          <span className="text-amber-700">در انتظار تایید</span>
                         ) : (
                           <span className="text-red-700">مسدود شده</span>
                         )}
@@ -1107,7 +1112,7 @@ export function AdminPortal({
                               : 'text-[#007E7A] border-[#009F9B]/30 bg-[#009F9B]/10 hover:bg-[#009F9B]/20'
                           }`}
                         >
-                          {c.status === 'active' ? 'مسدود کردن' : 'فعال‌سازی مجدد'}
+                          {c.status === 'active' ? 'مسدود کردن' : c.status === 'pending' ? 'تایید مشاور' : 'فعال‌سازی مجدد'}
                         </button>
                       </td>
                     </tr>
