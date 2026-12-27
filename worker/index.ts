@@ -1,4 +1,4 @@
-import { pbkdf2 } from 'node:crypto';
+import { scrypt, pbkdf2 } from 'node:crypto';
 import { validateJpegBuffer, JPEG_BYTE_LIMIT } from './jpegValidation';
 import { adminChatRoute, publicChatRoute } from './liveChat';
 import { listArticles, parseArticle, saveArticle } from './blog';
@@ -85,7 +85,6 @@ interface PropertyInput {
 }
 
 const SESSION_TTL_SECONDS = 60 * 60 * 8;
-const PASSWORD_ITERATIONS = 310_000;
 const IMAGE_LIMIT = JPEG_BYTE_LIMIT;
 const HOST_PORTAL: Record<string, Portal> = {
   'sepantamelk.com': 'public',
@@ -270,11 +269,11 @@ async function verifySession(token: string, secret: string, portal: 'admin' | 'a
   }
 }
 
-// Workers Web Crypto caps PBKDF2 deriveBits iterations. Node compatibility
-// preserves the existing 310k-round format without reducing password security.
-function derivePassword(password: string, salt: Uint8Array, iterations: number): Promise<Uint8Array> {
+// Workers caps PBKDF2 rounds at 100k. New accounts use memory-hard scrypt.
+const SCRYPT_N = 32768, SCRYPT_R = 8, SCRYPT_P = 2;
+function deriveScrypt(password: string, salt: Uint8Array, parallel = SCRYPT_P): Promise<Uint8Array> {
   return new Promise((resolve, reject) => {
-    pbkdf2(password, salt, iterations, 32, 'sha256', (error, result) => {
+    scrypt(password, salt, 32, { N: SCRYPT_N, r: SCRYPT_R, p: parallel, maxmem: 64 * 1024 * 1024 }, (error, result) => {
       if (error) reject(error);
       else resolve(new Uint8Array(result));
     });
@@ -283,24 +282,35 @@ function derivePassword(password: string, salt: Uint8Array, iterations: number):
 
 async function hashPassword(password: string): Promise<string> {
   const salt = crypto.getRandomValues(new Uint8Array(16));
-  const derived = await derivePassword(password, salt, PASSWORD_ITERATIONS);
-  return `pbkdf2$${PASSWORD_ITERATIONS}$${encodeBase64Url(salt)}$${encodeBase64Url(derived)}`;
+  const derived = await deriveScrypt(password, salt);
+  return `scrypt$${SCRYPT_N}$${SCRYPT_R}$${SCRYPT_P}$${encodeBase64Url(salt)}$${encodeBase64Url(derived)}`;
 }
 
 async function verifyPassword(password: string, encoded: string): Promise<boolean> {
-  const [algorithm, iterationText, saltText, hashText, extra] = encoded.split('$');
-  const iterations = Number(iterationText);
-  if (
-    algorithm !== 'pbkdf2' ||
-    !Number.isInteger(iterations) ||
-    iterations < 100_000 ||
-    iterations > 1_000_000 ||
-    !saltText ||
-    !hashText ||
-    extra !== undefined
-  ) return false;
   try {
-    const derived = await derivePassword(password, decodeBase64Url(saltText), iterations);
+    const fields = encoded.split('$');
+    if (fields[0] === 'scrypt' && fields.length === 6 &&
+        fields[1] === String(SCRYPT_N) && fields[2] === String(SCRYPT_R) && fields[3] === String(SCRYPT_P)) {
+      const salt = decodeBase64Url(fields[4]);
+      if (salt.length !== 16) return false;
+      return constantTimeEqual(encodeBase64Url(await deriveScrypt(password, salt)), fields[5]);
+    }
+    // Production accounts used scrypt$32768$base64url-salt$base64url-key.
+    if (fields[0] === 'scrypt' && fields.length === 4 && fields[1] === String(SCRYPT_N)) {
+      const salt = decodeBase64Url(fields[2]);
+      if (salt.length !== 16) return false;
+      return constantTimeEqual(encodeBase64Url(await deriveScrypt(password, salt, 1)), fields[3]);
+    }
+    const [algorithm, iterationText, saltText, hashText, extra] = fields;
+    const iterations = Number(iterationText);
+    if (algorithm !== 'pbkdf2' || !Number.isInteger(iterations) || iterations < 100_000 ||
+        iterations > 1_000_000 || !saltText || !hashText || extra !== undefined) return false;
+    const derived = await new Promise<Uint8Array>((resolve, reject) => {
+      pbkdf2(password, decodeBase64Url(saltText), iterations, 32, 'sha256', (error, result) => {
+        if (error) reject(error);
+        else resolve(new Uint8Array(result));
+      });
+    });
     return constantTimeEqual(encodeBase64Url(derived), hashText);
   } catch {
     return false;

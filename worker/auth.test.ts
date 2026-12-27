@@ -69,7 +69,7 @@ test('real schema: registration is atomic, starts active, creates session withou
   const row = db.prepare('SELECT * FROM users WHERE id=?').get(user.id)!;
   assert.equal(row.full_name, account.fullName);
   assert.equal(row.email_verified, 0);
-  assert.match(String(row.password_hash), /^pbkdf2\$/);
+  assert.match(String(row.password_hash), /^scrypt\$32768\$8\$2\$/);
   assert.ok(db.prepare('SELECT user_id FROM agents WHERE user_id=?').get(user.id));
   assert.ok(db.prepare("SELECT id FROM audit_logs WHERE actor_id=? AND action='consultant.registered'").get(user.id));
   assert.match(register.headers.getSetCookie().join(' '), /HttpOnly/);
@@ -226,4 +226,17 @@ test('administrator galleries publish only valid admin JPEG media and protect pu
   assert.equal((await call(env,adminHost,'/api/admin/cms/about/publish','POST',undefined,c)).status,200);
   assert.equal((await call(env,adminHost,'/api/v1/media/'+asset.id,'DELETE',undefined,c)).status,200);
   assert.equal(db.prepare('SELECT COUNT(*) AS count FROM media_assets').get()?.count,0);
+});
+
+
+test('existing production scrypt account can sign in without changing password', async (t) => {
+  const {db,env}=fixture(); t.after(()=>db.close());
+  const registration=await call(env,agentHost,'/api/auth/consultant/register','POST',account);
+  assert.equal(registration.status,201);
+  const {user}=await registration.json() as {user:{id:string}};
+  const {scryptSync,randomBytes}=await import('node:crypto');
+  const salt=randomBytes(16);
+  const legacy=scryptSync(password,salt,32,{N:32768,r:8,p:1,maxmem:64*1024*1024});
+  db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(`scrypt$32768$${salt.toString('base64url')}$${legacy.toString('base64url')}`,user.id);
+  assert.equal((await call(env,agentHost,'/api/auth/consultant/login','POST',{identifier:account.username,password})).status,200);
 });
