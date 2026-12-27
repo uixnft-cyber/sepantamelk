@@ -1,3 +1,4 @@
+import { pbkdf2 } from 'node:crypto';
 import { validateJpegBuffer, JPEG_BYTE_LIMIT } from './jpegValidation';
 import { adminChatRoute, publicChatRoute } from './liveChat';
 import { listArticles, parseArticle, saveArticle } from './blog';
@@ -269,15 +270,21 @@ async function verifySession(token: string, secret: string, portal: 'admin' | 'a
   }
 }
 
+// Workers Web Crypto caps PBKDF2 deriveBits iterations. Node compatibility
+// preserves the existing 310k-round format without reducing password security.
+function derivePassword(password: string, salt: Uint8Array, iterations: number): Promise<Uint8Array> {
+  return new Promise((resolve, reject) => {
+    pbkdf2(password, salt, iterations, 32, 'sha256', (error, result) => {
+      if (error) reject(error);
+      else resolve(new Uint8Array(result));
+    });
+  });
+}
+
 async function hashPassword(password: string): Promise<string> {
   const salt = crypto.getRandomValues(new Uint8Array(16));
-  const material = await crypto.subtle.importKey('raw', toArrayBuffer(new TextEncoder().encode(password)), 'PBKDF2', false, ['deriveBits']);
-  const derived = await crypto.subtle.deriveBits(
-    { name: 'PBKDF2', hash: 'SHA-256', salt: toArrayBuffer(salt), iterations: PASSWORD_ITERATIONS },
-    material,
-    256,
-  );
-  return `pbkdf2$${PASSWORD_ITERATIONS}$${encodeBase64Url(salt)}$${encodeBase64Url(new Uint8Array(derived))}`;
+  const derived = await derivePassword(password, salt, PASSWORD_ITERATIONS);
+  return `pbkdf2$${PASSWORD_ITERATIONS}$${encodeBase64Url(salt)}$${encodeBase64Url(derived)}`;
 }
 
 async function verifyPassword(password: string, encoded: string): Promise<boolean> {
@@ -293,16 +300,8 @@ async function verifyPassword(password: string, encoded: string): Promise<boolea
     extra !== undefined
   ) return false;
   try {
-    const material = await crypto.subtle.importKey('raw', toArrayBuffer(new TextEncoder().encode(password)), 'PBKDF2', false, ['deriveBits']);
-    const derived = await crypto.subtle.deriveBits(
-      { name: 'PBKDF2', hash: 'SHA-256', salt: toArrayBuffer(decodeBase64Url(saltText)), iterations },
-      material,
-      256,
-    );
-    return constantTimeEqual(
-      encodeBase64Url(new Uint8Array(derived)),
-      hashText,
-    );
+    const derived = await derivePassword(password, decodeBase64Url(saltText), iterations);
+    return constantTimeEqual(encodeBase64Url(derived), hashText);
   } catch {
     return false;
   }
