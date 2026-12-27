@@ -1,3 +1,4 @@
+import { validateJpegBuffer, JPEG_BYTE_LIMIT } from './jpegValidation';
 import { adminChatRoute, publicChatRoute } from './liveChat';
 import { listArticles, parseArticle, saveArticle } from './blog';
 type Portal = 'public' | 'admin' | 'agent' | 'unknown';
@@ -84,7 +85,7 @@ interface PropertyInput {
 
 const SESSION_TTL_SECONDS = 60 * 60 * 8;
 const PASSWORD_ITERATIONS = 310_000;
-const IMAGE_LIMIT = 5 * 1024 * 1024;
+const IMAGE_LIMIT = JPEG_BYTE_LIMIT;
 const HOST_PORTAL: Record<string, Portal> = {
   'sepantamelk.com': 'public',
   'ad.sepantamelk.com': 'admin',
@@ -1165,6 +1166,18 @@ async function adminRoute(
     } else if (slug === 'home' && sectionKey === 'officeContact') {
       const officePhone = normalizeText(rawContent.officePhone, 24);
       if (/^\+?[0-9]{7,20}$/.test(officePhone)) safeContent = { officePhone };
+    } else if (slug === 'about' && ['buildingGallery', 'holdingGallery'].includes(sectionKey)) {
+      if (!Array.isArray(rawContent.images) || rawContent.images.length > 12) return error('حداکثر ۱۲ تصویر در هر گالری مجاز است.', 400);
+      const images: {image:string;caption:string}[] = [];
+      for (const item of rawContent.images) {
+        if (!item || typeof item !== 'object') return error('تصویر گالری معتبر نیست.', 400);
+        const candidate = item as Record<string, unknown>;
+        const path = typeof candidate.image === 'string' ? candidate.image : '';
+        const objectKey = path.match(/^\/api\/v1\/media\/file\/([a-zA-Z0-9._-]{1,200})$/)?.[1];
+        if (!objectKey || !await env.DB.prepare("SELECT id FROM media_assets WHERE object_key=? AND visibility='public' AND uploaded_role='admin'").bind(objectKey).first()) return error('تصویر گالری باید در کتابخانه رسانه مدیر موجود باشد.', 400);
+        images.push({image:path,caption:normalizeText(candidate.caption,140)});
+      }
+      safeContent = {images, visible:rawContent.visible !== false};
     } else if (slug === 'about' && ['intro', 'services'].includes(sectionKey)) {
       const section = {
         title: normalizeText(rawContent.title, 140),
@@ -2035,25 +2048,18 @@ async function handleApi(request: Request, env: Env, portal: Portal, requestId: 
 
   if ((pathname === '/api/v1/media/upload' || pathname === '/api/upload') && request.method === 'POST') {
     if (!session || (session.role !== 'admin' && session.role !== 'agent')) return error('Authentication required.', 401);
-    const boundedBody = await readBoundedJsonBody<Record<string, unknown>>(request, 7 * 1024 * 1024);
-    if (boundedBody.tooLarge) return error('Upload request exceeds the 7 MB limit.', 413);
+    if (!await consumeRateLimit(env, 'media-upload:' + session.id, 60, 900)) return error('تعداد بارگذاری بیش از حد مجاز است.', 429);
+    const boundedBody = await readBoundedJsonBody<Record<string, unknown>>(request, 1_400_000);
+    if (boundedBody.tooLarge) return error('حجم تصویر باید کمتر از یک مگابایت باشد.', 413);
     const body = boundedBody.value;
     const dataUrl = typeof body?.dataUrl === 'string' ? body.dataUrl : '';
-    if (dataUrl.length > Math.ceil(IMAGE_LIMIT * 4 / 3) + 128) return error('Image size exceeds the 5 MB limit.', 413);
-    const match = dataUrl.match(/^data:(image\/(?:jpeg|png|webp|avif));base64,([A-Za-z0-9+/=]+)$/);
-    if (!match) return error('Only supported image data URLs are accepted.');
-    const bytes = Uint8Array.from(atob(match[2]), (char) => char.charCodeAt(0));
-    if (!bytes.length || bytes.length > IMAGE_LIMIT) return error('Image size exceeds the 5 MB limit.');
-    const type = match[1];
-    const validImage = type === 'image/jpeg'
-      ? bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
-      : type === 'image/png'
-        ? bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
-        : type === 'image/webp'
-          ? new TextDecoder().decode(bytes.slice(0, 4)) === 'RIFF' && new TextDecoder().decode(bytes.slice(8, 12)) === 'WEBP'
-          : new TextDecoder().decode(bytes.slice(4, 8)) === 'ftyp' &&
-            ['avif', 'avis'].includes(new TextDecoder().decode(bytes.slice(8, 12)));
-    if (!validImage) return error('Uploaded file signature does not match an allowed image type.');
+    if (dataUrl.length > Math.ceil(IMAGE_LIMIT * 4 / 3) + 128) return error('حجم تصویر باید کمتر از یک مگابایت باشد.', 413);
+    const match = dataUrl.match(/^data:(image\/jpeg);base64,([A-Za-z0-9+/=]+)$/);
+    if (!match) return error('فقط تصویر JPEG مجاز است.', 400);
+    let bytes: Uint8Array;
+    try { bytes = Uint8Array.from(atob(match[2]), (char) => char.charCodeAt(0)); } catch { return error('تصویر معتبر نیست.',400); }
+    if (!validateJpegBuffer(bytes)) return error('تصویر JPEG معتبر و کمتر از یک مگابایت انتخاب کنید.',400);
+    const type = 'image/jpeg';
     const propertyId = normalizeText(body?.propertyId, 80);
     if (session.role === 'agent' && propertyId &&
       !await env.DB.prepare('SELECT id FROM properties WHERE id=? AND consultant_id=?').bind(propertyId, session.id).first()) {
@@ -2111,8 +2117,26 @@ async function handleApi(request: Request, env: Env, portal: Portal, requestId: 
     const media = await env.DB.prepare('SELECT object_key AS objectKey, owner_id AS ownerId FROM media_assets WHERE id=?')
       .bind(id).first<{ objectKey: string; ownerId: string | null }>();
     if (!media || (session.role !== 'admin' && media.ownerId !== session.id)) return error('Media not found.', 404);
-    await env.MEDIA_BUCKET.delete(media.objectKey);
-    await env.DB.prepare('DELETE FROM media_assets WHERE id=?').bind(id).run();
+    const key = media.objectKey;
+    const used = await env.DB.prepare(`SELECT 1 AS used WHERE
+      EXISTS(SELECT 1 FROM property_media WHERE media_id=?) OR
+      EXISTS(SELECT 1 FROM properties WHERE instr(images_json,?)>0) OR
+      EXISTS(SELECT 1 FROM property_revisions WHERE instr(revision_json,?)>0) OR
+      EXISTS(SELECT 1 FROM website_sections WHERE instr(content_json,?)>0 OR instr(COALESCE(published_content_json,''),?)>0) OR
+      EXISTS(SELECT 1 FROM news_articles WHERE cover_media_id=? OR instr(body,?)>0) OR
+      EXISTS(SELECT 1 FROM application_settings WHERE instr(value_json,?)>0)`).bind(id,key,key,key,key,id,key,key).first();
+    if (used) return error('این تصویر هنوز در بخش دیگری از سایت استفاده می‌شود؛ ابتدا آن را از آن بخش حذف کنید.',409);
+    // Do not remove R2 if database metadata cannot be safely removed; preserve retry information.
+    await env.DB.prepare(`INSERT INTO media_deletion_queue (id,object_key,media_id,status,attempt_count,next_attempt_at,created_at,updated_at)
+      VALUES (?,?,?,'pending',0,?,?,?) ON CONFLICT(object_key) DO NOTHING`).bind(randomId('delete'),key,id,new Date().toISOString(),new Date().toISOString(),new Date().toISOString()).run();
+    try {
+      await env.MEDIA_BUCKET.delete(key);
+      await env.DB.prepare('DELETE FROM media_assets WHERE id=?').bind(id).run();
+      await env.DB.prepare("UPDATE media_deletion_queue SET status='complete',updated_at=? WHERE object_key=?").bind(new Date().toISOString(),key).run();
+    } catch {
+      await env.DB.prepare("UPDATE media_deletion_queue SET status='failed',attempt_count=attempt_count+1,updated_at=? WHERE object_key=?").bind(new Date().toISOString(),key).run();
+      return error('حذف رسانه کامل نشد. لطفاً دوباره تلاش کنید.',503);
+    }
     return json({ deleted: true, id });
   }
 

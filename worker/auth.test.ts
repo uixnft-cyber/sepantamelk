@@ -1,3 +1,4 @@
+import { encode } from 'jpeg-js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
@@ -198,4 +199,31 @@ test('consultant registration with email and Turnstile providers configured stil
   assert.equal(db.prepare('SELECT phone FROM agents').get()?.phone, '09120001234');
   assert.equal(db.prepare('SELECT COUNT(*) AS count FROM verification_tokens').get()?.count, 0);
   assert.equal(outbound.mock.callCount(), 0);
+});
+
+test('administrator galleries publish only valid admin JPEG media and protect published/draft assets from deletion', async t=>{
+  const {db,env}=fixture();t.after(()=>db.close());
+  t.mock.method(globalThis,'fetch',async()=>new Response(JSON.stringify({success:true,hostname:adminHost})));
+  const login=await call(env,adminHost,'/api/auth/admin/login','POST',{identifier:env.ADMIN_USERNAME,password:env.ADMIN_PASSWORD,turnstileToken:'fixture'});
+  assert.equal(login.status,200);const c=cookies(login);
+  const dataUrl='data:image/jpeg;base64,'+Buffer.from(encode({data:new Uint8Array([255,255,255,255]),width:1,height:1},80).data).toString('base64');
+  const uploadPath='/api/v1/media/upload';
+  assert.equal((await call(env,adminHost,uploadPath,'POST',{dataUrl:'data:image/jpeg;base64,/9j/2Q=='},c)).status,400);
+  assert.equal((await call(env,adminHost,uploadPath,'POST',{dataUrl:'data:image/png;base64,iVBORw0KGgo='},c)).status,400);
+  const upload=await call(env,adminHost,uploadPath,'POST',{filename:'building.jpg',dataUrl},c);
+  assert.equal(upload.status,201,await upload.clone().text());
+  const {url,asset}=await upload.json() as {url:string;asset:{id:string}};
+  const path='/api/admin/cms/about/sections';
+  assert.equal((await call(env,adminHost,path,'PUT',{key:'buildingGallery',content:{images:[{image:'/api/v1/media/file/missing.jpg',caption:'Missing'}]}},c)).status,400);
+  const save=async(images:unknown[])=>call(env,adminHost,path,'PUT',{key:'buildingGallery',content:{visible:true,images},sortOrder:2},c);
+  const publicSections=async()=>((await(await call(env,'sepantamelk.com','/api/cms/about')).json()) as {sections:any[]}).sections;
+  assert.equal((await save([{image:url,caption:'Building'}])).status,200);assert.ok(!(await publicSections()).some(s=>s.key==='buildingGallery'));
+  assert.equal((await call(env,adminHost,'/api/v1/media/'+asset.id,'DELETE',undefined,c)).status,409);
+  assert.equal((await call(env,adminHost,'/api/admin/cms/about/publish','POST',undefined,c)).status,200);
+  assert.equal((await publicSections()).find(s=>s.key==='buildingGallery').content.images[0].caption,'Building');
+  assert.equal((await save([])).status,200);
+  assert.equal((await call(env,adminHost,'/api/v1/media/'+asset.id,'DELETE',undefined,c)).status,409);
+  assert.equal((await call(env,adminHost,'/api/admin/cms/about/publish','POST',undefined,c)).status,200);
+  assert.equal((await call(env,adminHost,'/api/v1/media/'+asset.id,'DELETE',undefined,c)).status,200);
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM media_assets').get()?.count,0);
 });

@@ -42,7 +42,7 @@ export async function compressImageUnder1MB(file: File): Promise<CompressedImage
   }
 
   let maxDim = 1600;
-  const mimeCandidates = ['image/webp', 'image/jpeg'];
+  const mimeCandidates = ['image/jpeg'];
   const qualitySteps = [0.82, 0.7, 0.58, 0.46, 0.36];
 
   for (let dimPass = 0; dimPass < 3; dimPass++) {
@@ -51,7 +51,8 @@ export async function compressImageUnder1MB(file: File): Promise<CompressedImage
     const targetH = Math.max(1, Math.round(img.height * scale));
     canvas.width = targetW;
     canvas.height = targetH;
-    ctx.clearRect(0, 0, targetW, targetH);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, targetW, targetH);
     ctx.drawImage(img, 0, 0, targetW, targetH);
 
     for (const mime of mimeCandidates) {

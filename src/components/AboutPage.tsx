@@ -59,6 +59,7 @@ interface AboutPageProps {
 
 export function AboutPage({ onNavigate, officePhone }: AboutPageProps) {
   const [sections, setSections] = useState(DEFAULT_SECTIONS);
+  const [galleries, setGalleries] = useState<{key:string; title:string; images:{image:string;caption:string}[]}[]>([]);
   const [pageHidden, setPageHidden] = useState(false);
 
   useEffect(() => {
@@ -75,6 +76,16 @@ export function AboutPage({ onNavigate, officePhone }: AboutPageProps) {
           return;
         }
         if (!published?.length) return;
+        setGalleries([{key:'buildingGallery',title:'تصاویر ساختمان دپارتمان املاک سپنتا'},{key:'holdingGallery',title:'هولدینگ و نمونه پروژه‌ها'}].flatMap(g=>{
+          const value=published.find(item=>item.key===g.key)?.content as {visible?:boolean;images?:unknown[]}|undefined;
+          if (!value || value.visible===false || !Array.isArray(value.images)) return [];
+          const images=value.images.slice(0,12).flatMap(item=>{
+            if(!item||typeof item!=='object') return [];
+            const {image,caption}=item as {image?:unknown;caption?:unknown};
+            return typeof image==='string' && /^\/api\/v1\/media\/file\/[a-zA-Z0-9._-]{1,200}$/.test(image) ? [{image,caption:typeof caption==='string'?caption:''}] : [];
+          });
+          return images.length ? [{...g,images}] : [];
+        }));
         const nextSections = DEFAULT_SECTIONS.map((fallback) => {
           const item = published.find((section) => section.key === fallback.key);
           if (!item || !isAboutSection(item.content)) return fallback;
@@ -151,6 +162,15 @@ export function AboutPage({ onNavigate, officePhone }: AboutPageProps) {
           </section>
         );
       })}
+      {galleries.map(gallery=><section key={gallery.key} className="space-y-5">
+        <h2 className="text-2xl font-semibold text-[#263532]">{gallery.title}</h2>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {gallery.images.map((item,index)=><figure key={index} className="overflow-hidden rounded-2xl border border-slate-200">
+            <img src={item.image} alt={item.caption||gallery.title} loading="lazy" className="aspect-[4/3] w-full object-cover"/>
+            {item.caption&&<figcaption className="p-3 text-sm">{item.caption}</figcaption>}
+          </figure>)}
+        </div>
+      </section>)}
       <section className="rounded-2xl border border-slate-200 bg-[#F5F6F6] p-6 space-y-4">
         <h2 className="text-xl font-semibold">دپارتمان املاک سپنتا</h2>
         <p className="leading-8">{OFFICE_ADDRESS}</p>

@@ -1,3 +1,4 @@
+import { validateJpegBuffer } from './worker/jpegValidation';
 import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import fs from 'fs';
@@ -1289,15 +1290,16 @@ async function startServer() {
   ) => {
     try {
       const dataUrl = typeof req.body?.dataUrl === 'string' ? req.body.dataUrl : '';
-      const match = /^data:(image\/(?:jpeg|jpg|png|webp|avif));base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
+      const match = /^data:(image\/jpeg);base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
       if (!match) {
         res.status(400).json({
-          error: 'فرمت تصویر مجاز نیست. فقط JPG، PNG، WEBP یا AVIF پذیرفته می‌شود.',
+          error: 'فرمت تصویر مجاز نیست. فقط JPEG پذیرفته می‌شود.',
         });
         return;
       }
 
       const buffer = Buffer.from(match[2], 'base64');
+      if (!validateJpegBuffer(buffer)) { res.status(400).json({error:'تصویر JPEG معتبر و کمتر از یک مگابایت انتخاب کنید.'}); return; }
       const db = readDb();
       const asset = await storeUploadedImage({
         buffer,
@@ -1331,12 +1333,12 @@ async function startServer() {
     '/api/v1/media/binary',
     requireAuth,
     express.raw({
-      type: ['image/jpeg', 'image/png', 'image/webp', 'image/avif'],
-      limit: '5mb',
+      type: 'image/jpeg',
+      limit: '1000000b',
     }),
     async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
       try {
-        if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+        if (!Buffer.isBuffer(req.body) || !validateJpegBuffer(req.body)) {
           res.status(400).json({ error: 'بدنه باینری تصویر ارسال نشده است.' });
           return;
         }

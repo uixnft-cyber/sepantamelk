@@ -1,6 +1,7 @@
 import { useEffect, useState, type ChangeEvent } from 'react';
-import { ArrowDown, ArrowUp, ImagePlus } from 'lucide-react';
+import { ArrowDown, ArrowUp, ImagePlus, Trash2 } from 'lucide-react';
 import { apiFetch } from '../utils/format';
+import { compressImageUnder1MB } from '../utils/imageCompression';
 
 const FIRST_IMAGE = '/about-us/1c9f94b4-b179-4215-b601-211af704e202.jpeg';
 const SECOND_IMAGE = '/about-us/6a0c12a7-049c-4736-963b-c01829baf9ad.jpeg';
@@ -118,26 +119,21 @@ function readAbout(section: CmsSection | undefined, fallback: AboutContent): Abo
   };
 }
 
-function readFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('خواندن تصویر انتخاب‌شده ناموفق بود.'));
-    reader.onload = () => {
-      if (typeof reader.result !== 'string') {
-        reject(new Error('قالب تصویر انتخاب‌شده معتبر نیست.'));
-        return;
-      }
-      resolve(reader.result);
-    };
-    reader.readAsDataURL(file);
-  });
+type GalleryItem = { image: string; caption: string };
+type GalleryContent = { visible: boolean; images: GalleryItem[] };
+const EMPTY_GALLERY: GalleryContent = { visible: true, images: [] };
+function readGallery(section: CmsSection | undefined): GalleryContent {
+  const content = objectContent(section);
+  return { visible: content?.visible !== false, images: Array.isArray(content?.images)
+    ? content.images.slice(0,12).filter((it): it is GalleryItem => Boolean(it && typeof it === 'object' && isImagePath(it.image) && typeof it.caption === 'string')) : [] };
 }
-
 export function WebsiteContentPanel() {
   const [hero, setHero] = useState(DEFAULT_HERO);
   const [preview, setPreview] = useState(DEFAULT_PREVIEW);
   const [intro, setIntro] = useState(DEFAULT_INTRO);
   const [services, setServices] = useState(DEFAULT_SERVICES);
+  const [buildingGallery, setBuildingGallery] = useState<GalleryContent>(EMPTY_GALLERY);
+  const [holdingGallery, setHoldingGallery] = useState<GalleryContent>(EMPTY_GALLERY);
   const [officePhone, setOfficePhone] = useState('03131301095');
   const [aboutOrder, setAboutOrder] = useState<('intro' | 'services')[]>(['intro', 'services']);
   const [homeStatus, setHomeStatus] = useState('draft');
@@ -165,6 +161,8 @@ export function WebsiteContentPanel() {
         ));
         setIntro(readAbout(aboutSections.find((section) => section.key === 'intro'), DEFAULT_INTRO));
         setServices(readAbout(aboutSections.find((section) => section.key === 'services'), DEFAULT_SERVICES));
+        setBuildingGallery(readGallery(aboutSections.find(s => s.key === 'buildingGallery')));
+        setHoldingGallery(readGallery(aboutSections.find(s => s.key === 'holdingGallery')));
         const ordered = aboutSections
           .filter((section) => section.key === 'intro' || section.key === 'services')
           .sort((left, right) => (left.sort_order || 0) - (right.sort_order || 0))
@@ -191,18 +189,18 @@ export function WebsiteContentPanel() {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
-    if (!['image/jpeg', 'image/png', 'image/webp', 'image/avif'].includes(file.type)) {
-      setMessage('فرمت تصویر باید JPEG، PNG، WebP یا AVIF باشد.');
+    if (!file.type.startsWith('image/')) {
+      setMessage('یک تصویر معتبر انتخاب کنید.');
       return;
     }
-    if (file.size > 5 * 1024 * 1024) {
-      setMessage('حجم تصویر نباید بیشتر از ۵ مگابایت باشد.');
+    if (file.size > 15 * 1024 * 1024) {
+      setMessage('حجم تصویر اولیه نباید بیشتر از ۱۵ مگابایت باشد.');
       return;
     }
     setSaving(true);
     setMessage('');
     try {
-      const dataUrl = await readFileAsDataUrl(file);
+      const { dataUrl } = await compressImageUnder1MB(file);
       const uploaded = await apiFetch<{ url: string }>('/api/v1/media/upload', {
         method: 'POST',
         body: JSON.stringify({ filename: file.name, dataUrl }),
@@ -239,11 +237,13 @@ export function WebsiteContentPanel() {
           saveSection('home', 'officeContact', { officePhone }, 4),
         ]);
       } else {
-        await Promise.all(
-          aboutOrder.map((key, index) =>
+        await Promise.all([
+          ...aboutOrder.map((key, index) =>
             saveSection('about', key, key === 'intro' ? intro : services, index),
           ),
-        );
+          saveSection('about', 'buildingGallery', buildingGallery, 2),
+          saveSection('about', 'holdingGallery', holdingGallery, 3),
+        ]);
       }
       if (action !== 'draft') {
         await apiFetch(`/api/admin/cms/${slug}/${action}`, { method: 'POST' });
@@ -310,6 +310,33 @@ export function WebsiteContentPanel() {
         </label>
       </div>
       <input aria-label={`${label}، نشانی فایل`} value={value} readOnly className={`${fieldClass} font-mono text-xs`} />
+    </div>
+  );
+
+  const galleryEditor = (title: string, value: GalleryContent, update: (next: GalleryContent) => void) => (
+    <div className="space-y-3 rounded-xl border border-slate-200 p-4">
+      <div className="flex flex-wrap justify-between gap-3">
+        <h3 className="font-semibold">{title} ({value.images.length}/۱۲)</h3>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={value.visible} onChange={e => update({...value, visible:e.target.checked})} /> نمایش در سایت</label>
+      </div>
+      {value.images.map((item,index) => (
+        <div key={index} className="grid gap-2 rounded-lg border p-3 sm:grid-cols-[auto_1fr_auto] items-center">
+          <img src={item.image} alt={item.caption || title} className="h-20 w-24 rounded-lg object-cover"/>
+          <label className="grid gap-1 text-sm">عنوان تصویر
+            <input maxLength={140} className={fieldClass} value={item.caption} onChange={e=>update({...value,images:value.images.map((v,i)=>i===index?{...v,caption:e.target.value}:v)})}/>
+          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="cursor-pointer rounded border px-2 py-2 text-xs">جایگزینی<input type="file" accept="image/*" disabled={saving} className="sr-only" onChange={e=>void uploadImage(e,image=>update({...value,images:value.images.map((v,i)=>i===index?{...v,image}:v)}))}/></label>
+            <button type="button" disabled={saving||index===0} aria-label="انتقال به بالا" className="rounded border p-2 disabled:opacity-30" onClick={()=>{const images=[...value.images];[images[index-1],images[index]]=[images[index],images[index-1]];update({...value,images});}}><ArrowUp className="h-4 w-4"/></button>
+            <button type="button" disabled={saving||index===value.images.length-1} aria-label="انتقال به پایین" className="rounded border p-2 disabled:opacity-30" onClick={()=>{const images=[...value.images];[images[index+1],images[index]]=[images[index],images[index+1]];update({...value,images});}}><ArrowDown className="h-4 w-4"/></button>
+            <button type="button" disabled={saving} aria-label="حذف از گالری" className="rounded border p-2 text-red-700" onClick={()=>update({...value,images:value.images.filter((_,i)=>i!==index)})}><Trash2 className="h-4 w-4"/></button>
+          </div>
+        </div>
+      ))}
+      <label className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm ${saving||value.images.length>=12?'opacity-50':'cursor-pointer'}`}><ImagePlus className="h-4 w-4"/> افزودن عکس
+        <input type="file" accept="image/*" className="sr-only" disabled={saving||value.images.length>=12} onChange={e=>void uploadImage(e,image=>update({...value,images:[...value.images,{image,caption:''}]}))}/>
+      </label>
+      <p className="text-xs text-slate-600">تصاویر به JPEG فشرده می‌شوند. تغییرات پس از انتشار صفحه نمایش داده می‌شوند؛ حذف از گالری فایل اصلی را پاک نمی‌کند.</p>
     </div>
   );
 
@@ -393,6 +420,10 @@ export function WebsiteContentPanel() {
               </div>
             );
           })}
+        </div>
+        <div className="mt-5 space-y-4">
+          {galleryEditor('تصاویر ساختمان دپارتمان املاک سپنتا',buildingGallery,setBuildingGallery)}
+          {galleryEditor('تصاویر هولدینگ و نمونه پروژه‌ها',holdingGallery,setHoldingGallery)}
         </div>
         {actions('about')}
       </div>
