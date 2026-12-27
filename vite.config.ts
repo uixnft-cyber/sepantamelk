@@ -14,6 +14,7 @@ export default defineConfig(() => {
         registerType: 'autoUpdate',
         includeAssets: [
           'icon.svg',
+          'favicon.png',
           'apple-touch-icon.png',
           'pwa-192x192.png',
           'pwa-512x512.png',
@@ -21,9 +22,9 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'املاک سپنتا',
-          short_name: 'املاک سپنتا',
-          description: 'سامانه جامع خرید، فروش، اجاره، زمین و مدیریت فایل‌های املاک سپنتا',
+          name: 'دپارتمان املاک سپنتا',
+          short_name: 'دپارتمان املاک سپنتا',
+          description: 'سامانه جامع خرید، فروش، اجاره، مشارکت در ساخت و مدیریت فایل‌های دپارتمان املاک سپنتا',
           theme_color: '#009F9B',
           background_color: '#FFFFFF',
           display: 'standalone',

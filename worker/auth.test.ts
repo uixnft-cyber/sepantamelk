@@ -57,14 +57,14 @@ const agentHost = 'agent.sepantamelk.com';
 const adminHost = 'ad.sepantamelk.com';
 function cookies(response: Response) { return response.headers.getSetCookie().map(c => c.split(';')[0]).join('; '); }
 
-test('real schema: registration is atomic, starts pending, creates session without email or Turnstile, then admin can approve', async (t) => {
+test('real schema: registration is atomic, starts active, creates session without email or Turnstile, and property approval stays mandatory', async (t) => {
   const { db, env } = fixture();
   t.after(() => db.close());
   const register = await call(env, agentHost, '/api/auth/consultant/register', 'POST', account);
   assert.equal(register.status, 201, await register.clone().text());
   const { user, pendingApproval } = await register.json() as { user: { id: string; status: string }; pendingApproval: boolean };
-  assert.equal(pendingApproval, true);
-  assert.equal(user.status, 'pending');
+  assert.equal(pendingApproval, false);
+  assert.equal(user.status, 'active');
   const row = db.prepare('SELECT * FROM users WHERE id=?').get(user.id)!;
   assert.equal(row.full_name, account.fullName);
   assert.equal(row.email_verified, 0);
@@ -75,15 +75,17 @@ test('real schema: registration is atomic, starts pending, creates session witho
   const agentCookies = cookies(register);
   assert.equal((await call(env, agentHost, '/api/auth/me', 'GET', undefined, agentCookies)).status, 200);
   assert.equal((await call(env, agentHost, '/api/consultant/properties', 'GET', undefined, agentCookies)).status, 200);
-  assert.equal((await call(env, agentHost, '/api/consultant/properties', 'POST', { title: 'not public' }, agentCookies)).status, 403);
-  assert.equal((await call(env, agentHost, '/api/upload', 'POST', {}, agentCookies)).status, 403);
+  const property = await call(env, agentHost, '/api/consultant/properties', 'POST', {title:'Fixture property',category:'sale',neighborhood:'Test',area:100}, agentCookies);
+  assert.equal(property.status,201,await property.clone().text());
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM properties WHERE status='pending'").get()?.count,1);
+  assert.equal(((await (await call(env,'sepantamelk.com','/api/properties')).json()) as {properties:unknown[]}).properties.length,0);
   assert.equal((await call(env, agentHost, '/api/admin/users', 'GET', undefined, agentCookies)).status, 403);
   assert.equal((await call(env, agentHost, '/api/auth/consultant/register', 'POST', account)).status, 409);
-  assert.equal((await call(env, agentHost, '/api/auth/consultant/register', 'POST', { ...account, username: 'different-agent', email: 'different@example.invalid' })).status, 409);
-  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM users').get()?.count, 1);
+  assert.equal((await call(env, agentHost, '/api/auth/consultant/register', 'POST', {...account,username:'another-agent',email:'another@example.invalid',phone:'۰۹۱۲۰۰۰۱۲۳۴'})).status,409);
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM users').get()?.count,1);
   const login = await call(env, agentHost, '/api/auth/consultant/login', 'POST', { identifier: account.username, password });
   assert.equal(login.status, 200, await login.clone().text());
-  assert.equal((await login.json() as { pendingApproval: boolean }).pendingApproval, true);
+  assert.equal((await login.json() as { pendingApproval: boolean }).pendingApproval, false);
   const status = await call(env, adminHost, '/api/auth/admin/status');
   assert.equal((await status.json() as { secretLoginAvailable: boolean }).secretLoginAvailable, true);
   const noChallenge = await call(env, adminHost, '/api/auth/admin/login', 'POST', { identifier: env.ADMIN_USERNAME, password: env.ADMIN_PASSWORD });
@@ -95,8 +97,8 @@ test('real schema: registration is atomic, starts pending, creates session witho
   assert.equal((await call(env, adminHost, '/api/auth/me', 'GET', undefined, adminCookies)).status, 200);
   const overview = await call(env, adminHost, '/api/admin/overview', 'GET', undefined, adminCookies);
   assert.equal(overview.status, 200);
-  assert.ok((await overview.json() as { consultants: { id: string; status: string }[] }).consultants.some(a => a.id === user.id && a.status === 'pending'));
-  assert.equal((await call(env, adminHost, '/api/admin/consultants/' + user.id + '/status', 'PATCH', { status: 'active' }, adminCookies)).status, 200);
+  assert.ok((await overview.json() as { consultants: { id: string; status: string }[] }).consultants.some(a => a.id === user.id && a.status === 'active'));
+  assert.equal((await call(env, adminHost, '/api/admin/users/' + user.id + '/status', 'PATCH', { status: 'active' }, adminCookies)).status, 200);
   assert.equal(db.prepare('SELECT status FROM users WHERE id=?').get(user.id)?.status, 'active');
   assert.equal(db.prepare('SELECT email_verified FROM users WHERE id=?').get(user.id)?.email_verified, 0);
   assert.equal((await call(env, agentHost, '/api/auth/me', 'GET', undefined, agentCookies)).status, 401);
@@ -146,6 +148,43 @@ test('suspended consultant cannot log in and an existing session is revoked', as
   db.prepare("UPDATE users SET status='suspended' WHERE username=?").run(account.username);
   assert.equal((await call(env, agentHost, '/api/auth/me', 'GET', undefined, cookies(registration))).status, 401);
   assert.equal((await call(env, agentHost, '/api/auth/consultant/login', 'POST', { identifier: account.username, password })).status, 403);
+});
+
+test('profile photo ownership and public property consultant attribution', async t=>{
+  const {db,env}=fixture(); t.after(()=>db.close());
+  const reg=await call(env,agentHost,'/api/auth/consultant/register','POST',account);
+  assert.equal(reg.status,201);const {user}=await reg.json() as {user:{id:string}};const c=cookies(reg);
+  const profile={fullName:'Updated Agent',phone:'09120001235',specialty:'Sales',photoKey:'not-owned.jpg'};
+  assert.equal((await call(env,agentHost,'/api/consultant/profile','PUT',profile,c)).status,400);
+  assert.equal((await call(env,agentHost,'/api/consultant/profile','PUT',{...profile,photoKey:''},c)).status,200);
+  const r=await call(env,agentHost,'/api/consultant/properties','POST',{title:'Profile test property',category:'sale',neighborhood:'Test',area:100},c);
+  assert.equal(r.status,201);db.prepare("UPDATE properties SET status='approved' WHERE consultant_id=?").run(user.id);
+  const response=await call(env,'sepantamelk.com','/api/properties');
+  assert.equal(response.status,200);const {properties}=await response.json() as {properties:any[]};
+  assert.equal(properties[0].consultantName,'Updated Agent');assert.equal(properties[0].consultantPhone,'09120001235');
+  assert.equal((await call(env,'sepantamelk.com','/api/agent-photo/'+user.id)).status,404);
+});
+
+test('CMS overrides existing blog, hides/deletes/restores and creates news without exposing drafts', async t=>{
+ const {db,env}=fixture();t.after(()=>db.close());
+ const publicHost='sepantamelk.com';
+ const initial=await call(env,publicHost,'/api/cms/blog');assert.equal(initial.status,200);
+ const {articles}=await initial.json() as {articles:any[]};assert.equal(articles.length,20);const first=articles[0];
+ assert.equal((await call(env,adminHost,'/api/admin/news')).status,403);
+ t.mock.method(globalThis,'fetch',async()=>new Response(JSON.stringify({success:true,hostname:adminHost})));
+ const login=await call(env,adminHost,'/api/auth/admin/login','POST',{identifier:env.ADMIN_USERNAME,password:env.ADMIN_PASSWORD,turnstileToken:'fixture'});
+ assert.equal(login.status,200);const c=cookies(login);const path='/api/admin/news/'+first.slug;
+ assert.equal((await call(env,adminHost,path,'PUT',{...first,title:'Updated title',status:'published'},c)).status,200);
+ const published=async()=>((await (await call(env,publicHost,'/api/cms/blog')).json()) as {articles:any[]}).articles;
+ assert.equal((await published()).find(x=>x.slug===first.slug).title,'Updated title');
+ assert.equal((await call(env,adminHost,path,'PUT',{...first,status:'hidden'},c)).status,200);assert.ok(!(await published()).some(x=>x.slug===first.slug));
+ assert.equal((await call(env,adminHost,path,'DELETE',undefined,c)).status,200);assert.ok(!(await published()).some(x=>x.slug===first.slug));
+ assert.equal((await call(env,adminHost,path,'PUT',{...first,status:'published'},c)).status,200);assert.equal((await published()).length,20);
+ const news={...first,slug:'fixture-news',title:'News',category:'اخبار',status:'draft'};
+ assert.equal((await call(env,adminHost,'/api/admin/news','POST',news,c)).status,201);
+ assert.equal((await published()).length,20);
+ assert.equal((await call(env,adminHost,'/api/admin/news/fixture-news','PUT',{...news,status:'published'},c)).status,200);
+ assert.equal((await published()).length,21);
 });
 
 test('consultant registration with email and Turnstile providers configured still needs neither', async (t) => {

@@ -1,6 +1,6 @@
 import {
   Building2,
-  Compass,
+  HardHat,
   FolderKanban,
   Home,
   KeyRound,
@@ -58,7 +58,7 @@ export function AppBottomNav({
               }`}
             >
               <Icon className="w-4 h-4" />
-              <span>{item.label}</span>
+              <span className="text-center leading-tight">{item.label}</span>
             </button>
           );
         })}
@@ -97,7 +97,7 @@ export function AppBottomNav({
               }`}
             >
               <Icon className="w-4 h-4" />
-              <span>{item.label}</span>
+              <span className="text-center leading-tight">{item.label}</span>
             </button>
           );
         })}
@@ -109,7 +109,7 @@ export function AppBottomNav({
     { path: '/', label: 'خانه', icon: Home },
     { path: '/sale', label: 'فروش', icon: Building2 },
     { path: '/rent', label: 'اجاره', icon: KeyRound },
-    { path: '/land', label: 'زمین', icon: Compass },
+    { path: '/partnership', label: 'مشارکت و ساخت', icon: HardHat },
     { path: '/contact', label: 'تماس', icon: Phone },
   ];
 
@@ -120,18 +120,18 @@ export function AppBottomNav({
     >
       {publicItems.map((item) => {
         const Icon = item.icon;
-        const active = currentPath === item.path;
+        const active = currentPath === item.path || (currentPath === "/land" && item.path === "/partnership");
         return (
           <button
             key={item.path}
             type="button"
             onClick={() => onNavigate(item.path)}
-            className={`flex flex-col items-center justify-center gap-0.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition-colors ${
+            className={`flex flex-col items-center justify-center gap-0.5 px-1 py-1 rounded-lg text-[10px] font-semibold cursor-pointer transition-colors ${
               active ? 'text-[#009F9B]' : 'text-[#454545]/75 hover:text-[#007E7A]'
             }`}
           >
             <Icon className={`w-4 h-4 ${active ? 'text-[#009F9B]' : 'text-[#D9A441]'}`} />
-            <span>{item.label}</span>
+            <span className="text-center leading-tight">{item.label}</span>
           </button>
         );
       })}

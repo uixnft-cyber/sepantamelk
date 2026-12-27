@@ -1,4 +1,5 @@
 export type BlogCategory =
+  | 'اخبار'
   | 'خرید و فروش'
   | 'قوانین سند و ثبت'
   | 'اجاره و تعهدات'
@@ -18,6 +19,7 @@ export interface BlogArticle {
 }
 
 export const BLOG_CATEGORIES: BlogCategory[] = [
+  'اخبار',
   'خرید و فروش',
   'قوانین سند و ثبت',
   'اجاره و تعهدات',

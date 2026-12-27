@@ -1,3 +1,5 @@
+import { OFFICE_ADDRESS } from '../data/office';
+import { OfficeContacts } from './OfficeContacts';
 import { useState } from 'react';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -12,7 +14,7 @@ export function Footer({ onNavigate, officePhone }: FooterProps) {
     'text-sm text-white hover:text-[#D4AF37] transition-colors cursor-pointer whitespace-nowrap';
 
   return (
-    <footer className="bg-[#454545] text-white border-t-2 border-[#D4AF37] mt-16 pb-16 md:pb-0">
+    <footer className="bg-[#454545] text-white border-t-2 border-[#D9A441] mt-16 pb-16 md:pb-0">
       <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-12">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-10">
           <div className="md:col-span-2 space-y-4">
@@ -20,21 +22,21 @@ export function Footer({ onNavigate, officePhone }: FooterProps) {
               <div className="inline-flex items-center bg-[#FFFFFF] px-3 py-1.5 rounded-lg">
                 <img
                   src="/icon.svg"
-                  alt="املاک سپنتا"
+                  alt="دپارتمان املاک سپنتا"
                   referrerPolicy="no-referrer"
                   onError={() => setLogoError(true)}
                   className="h-8 w-auto object-contain"
                 />
               </div>
             ) : (
-              <h2 className="text-xl font-bold text-white">املاک سپنتا</h2>
+              <h2 className="text-xl font-bold text-white">دپارتمان املاک سپنتا</h2>
             )}
             <p className="text-sm text-white leading-relaxed max-w-md">
-              مرجع تخصصی معاملات املاک مسکونی، اداری، زمین و مستغلات با ارزیابی تخصصی و استعلام دقیق مدارک فایل‌ها پیش از انتشار عمومی.
+              مرجع تخصصی معاملات املاک مسکونی، اداری، مشارکت در ساخت و مستغلات با ارزیابی تخصصی و استعلام دقیق مدارک فایل‌ها پیش از انتشار عمومی.
             </p>
             <div className="pt-1 text-xs text-white space-y-1.5 leading-relaxed">
               <p>
-                نشانی دفتر مرکزی: اصفهان، خیابان وحید، ابتدای خیابان خاقانی، روبروی خانه نان، ساختمان سپنتا، طبقه همکف
+                نشانی دفتر مرکزی: {OFFICE_ADDRESS}
               </p>
               <p className="flex flex-wrap items-center gap-1.5">
                 <span>تلفن دفتر:</span>
@@ -46,27 +48,18 @@ export function Footer({ onNavigate, officePhone }: FooterProps) {
                   {officePhone}
                 </a>
               </p>
-              <p className="flex flex-wrap items-center gap-1.5">
-                <span>شماره پشتیبانی تیم املاک سپنتا:</span>
-                <a
-                  href="tel:+989134605450"
-                  dir="ltr"
-                  className="tabular-nums font-semibold text-[#D4AF37] hover:underline"
-                >
-                  +98 913 460 5450
-                </a>
-              </p>
+              <OfficeContacts footer />
             </div>
             <div className="pt-2">
               <PWAInstallButton
-                label="نصب اپلیکیشن املاک سپنتا"
+                label="نصب اپلیکیشن دپارتمان املاک سپنتا"
                 variant="primary"
               />
             </div>
           </div>
 
           <div className="space-y-3">
-            <h3 className="text-sm font-semibold text-[#FFFFFF]">صفحات و بخش‌های سایت</h3>
+            <h3 className="text-sm font-semibold text-white">صفحات و بخش‌های سایت</h3>
             <ul className="space-y-2">
               <li>
                 <a
@@ -106,14 +99,14 @@ export function Footer({ onNavigate, officePhone }: FooterProps) {
               </li>
               <li>
                 <a
-                  href="/land"
+                  href="/partnership"
                   onClick={(e) => {
                     e.preventDefault();
-                    onNavigate('/land');
+                    onNavigate('/partnership');
                   }}
                   className={linkClass}
                 >
-                  زمین و کلنگی
+                  مشارکت و ساخت
                 </a>
               </li>
               <li>
@@ -132,7 +125,7 @@ export function Footer({ onNavigate, officePhone }: FooterProps) {
           </div>
 
           <div className="space-y-3">
-            <h3 className="text-sm font-semibold text-[#FFFFFF]">ارتباط و راهنمای مشتریان</h3>
+            <h3 className="text-sm font-semibold text-white">ارتباط و راهنمای مشتریان</h3>
             <ul className="space-y-2">
               <li>
                 <a
@@ -199,8 +192,11 @@ export function Footer({ onNavigate, officePhone }: FooterProps) {
         </div>
 
         <div className="mt-10 pt-6 border-t border-white/15 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-white">
-          <p>تمامی حقوق مادی و معنوی متعلق به گروه مهندسی و مشاوران املاک سپنتا است.</p>
+          <p>تمامی حقوق مادی و معنوی متعلق به گروه مهندسی و مشاوران دپارتمان املاک سپنتا است.</p>
           <p>ارزیابی حقوقی و استعلام اسناد در کلیه مراحل معامله</p>
+        </div>
+        <div className="mt-4 text-center text-xs text-white">
+          طراحی تخصصی وب اپلیکیشن <a href="https://2mah.com" target="_blank" rel="noopener noreferrer" className="font-semibold text-[#D4AF37] hover:underline" dir="ltr">2mah.com</a>
         </div>
       </div>
     </footer>

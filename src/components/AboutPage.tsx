@@ -1,3 +1,5 @@
+import { OFFICE_ADDRESS, normalizeBrand } from '../data/office';
+import { OfficeContacts } from './OfficeContacts';
 import { useEffect, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { apiFetch } from '../utils/format';
@@ -17,9 +19,9 @@ interface AboutSection {
 const DEFAULT_SECTIONS: AboutSection[] = [
   {
     key: 'intro',
-    title: 'درباره املاک سپنتا',
+    title: 'درباره دپارتمان املاک سپنتا',
     paragraph1:
-      'املاک سپنتا با تمرکز بر ارائه خدمات تخصصی در حوزه خرید، فروش و اجاره املاک، تلاش می‌کند تجربه‌ای مطمئن، شفاف و حرفه‌ای برای مشتریان فراهم کند.',
+      'دپارتمان املاک سپنتا با تمرکز بر ارائه خدمات تخصصی در حوزه خرید، فروش و اجاره املاک، تلاش می‌کند تجربه‌ای مطمئن، شفاف و حرفه‌ای برای مشتریان فراهم کند.',
     paragraph2:
       'ما با شناخت بازار املاک و توجه به نیازهای هر مشتری، اطلاعات و گزینه‌های مرتبط را در اختیار او قرار می‌دهیم تا مسیر انتخاب و انجام معامله روشن‌تر و هدفمندتر باشد.',
     image: FIRST_IMAGE,
@@ -29,9 +31,9 @@ const DEFAULT_SECTIONS: AboutSection[] = [
     key: 'services',
     title: 'خدمات ملکی، متناسب با نیاز شما',
     paragraph1:
-      'خدمات ما زمینه‌های خرید و فروش ملک، اجاره مسکونی و امور املاک تجاری را در بر می‌گیرد. همچنین برای بررسی گزینه‌ها و تصمیم‌گیری آگاهانه، مشاوره ملکی ارائه می‌کنیم.',
+      'خدمات ما زمینه‌های خرید و فروش ملک، اجاره مسکونی، مشارکت در ساخت و امور املاک تجاری را در بر می‌گیرد. همچنین برای بررسی گزینه‌ها و تصمیم‌گیری آگاهانه، مشاوره ملکی ارائه می‌کنیم.',
     paragraph2:
-      'ثبت، معرفی و بازاریابی فایل‌های ملکی، پشتیبانی مشتریان در مسیر پیگیری و هماهنگی، و ارائه خدمات حرفه‌ای مدیریت ملک نیز بخشی از خدمات قابل ارائه املاک سپنتاست.',
+      'ثبت، معرفی و بازاریابی فایل‌های ملکی، پشتیبانی مشتریان در مسیر پیگیری و هماهنگی، و ارائه خدمات حرفه‌ای مدیریت ملک نیز بخشی از خدمات قابل ارائه دپارتمان املاک سپنتاست.',
     image: SECOND_IMAGE,
     sortOrder: 1,
   },
@@ -103,11 +105,11 @@ export function AboutPage({ onNavigate, officePhone }: AboutPageProps) {
   }, []);
 
   if (pageHidden) {
-    return <p className="mx-auto max-w-[1180px] px-4 py-20 text-center text-[#596461]">این صفحه در حال حاضر در دسترس نیست.</p>;
+    return <p className="mx-auto max-w-[1180px] px-4 py-20 text-center text-[#454545]">این صفحه در حال حاضر در دسترس نیست.</p>;
   }
 
   return (
-    <div className="mx-auto max-w-[1180px] space-y-16 px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
+    <div className="sepanta-about mx-auto max-w-[1180px] space-y-16 px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
       {sections.map((section) => {
         const imageOnLeft = section.key === 'intro';
         return (
@@ -118,22 +120,22 @@ export function AboutPage({ onNavigate, officePhone }: AboutPageProps) {
             <div className={imageOnLeft ? 'md:order-1' : 'md:order-2'}>
               <img
                 src={section.image}
-                alt={section.title}
+                alt={normalizeBrand(section.title)}
                 className="aspect-square w-full rounded-[28px] object-cover shadow-[0_24px_70px_-35px_rgba(27,45,43,0.5)]"
               />
             </div>
             <div className={imageOnLeft ? 'md:order-2' : 'md:order-1'}>
               <p className="text-sm font-semibold tracking-wide text-[#9A762F]">
-                املاک سپنتا · همراه انتخاب شما
+                دپارتمان املاک سپنتا · همراه انتخاب شما
               </p>
               <h1 className="mt-3 text-3xl font-bold leading-tight text-[#263532] sm:text-4xl">
-                {section.title}
+                {normalizeBrand(section.title)}
               </h1>
               <p className="mt-6 whitespace-pre-line text-base leading-8 text-[#596461]">
-                {section.paragraph1}
+                {normalizeBrand(section.paragraph1)}
               </p>
               <p className="mt-4 whitespace-pre-line text-base leading-8 text-[#596461]">
-                {section.paragraph2}
+                {normalizeBrand(section.paragraph2)}
               </p>
               {section.key === 'services' && (
                 <a
@@ -149,13 +151,18 @@ export function AboutPage({ onNavigate, officePhone }: AboutPageProps) {
           </section>
         );
       })}
+      <section className="rounded-2xl border border-slate-200 bg-[#F5F6F6] p-6 space-y-4">
+        <h2 className="text-xl font-semibold">دپارتمان املاک سپنتا</h2>
+        <p className="leading-8">{OFFICE_ADDRESS}</p>
+        <OfficeContacts />
+      </section>
       <div className="flex justify-center border-t border-[#D9A441]/30 pt-8">
         <button
           type="button"
           onClick={() => onNavigate('/contact')}
           className="rounded-full border border-[#1D5A50] px-6 py-3 text-sm font-semibold text-[#1D5A50] transition-colors hover:bg-[#1D5A50] hover:text-white"
         >
-          ارتباط با املاک سپنتا
+          ارتباط با دپارتمان املاک سپنتا
         </button>
       </div>
     </div>

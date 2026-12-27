@@ -1,8 +1,10 @@
+import { normalizeBrand } from '../data/office';
+import { OfficeContacts } from './OfficeContacts';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   ArrowLeft,
   Building2,
-  Compass,
+  HardHat,
   Home,
   KeyRound,
   MessageCircle,
@@ -21,6 +23,7 @@ import {
   copyMessageSilently,
   getBaleUrl,
   getRubikaUrl,
+  getTelegramUrl,
   getWhatsAppUrl,
 } from '../utils/messaging';
 import { BlogCarousel } from './BlogCarousel';
@@ -38,14 +41,14 @@ interface LandingPageProps {
 
 const HERO_IMAGE = '/src/assets/images/hero_sepanta_architecture_1797409349009.jpg';
 const DEFAULT_HERO_CONTENT = {
-  kicker: 'مرجع تخصصی معاملات و مشاوره املاک سپنتا',
-  title: 'انتخاب دقیق ملک با تایید تخصصی در املاک سپنتا',
-  description: 'کلیه فایل‌های فروش، رهن و اجاره، زمین و املاک تجاری پس از بررسی کارشناسی و استعلام مدارک، با اطلاعات مستند در اختیار شما قرار می‌گیرد.',
+  kicker: 'مرجع تخصصی معاملات و مشاوره املاک',
+  title: 'دپارتمان املاک سپنتا',
+  description: 'کلیه فایل‌های فروش، رهن و اجاره، مشارکت در ساخت و املاک تجاری پس از بررسی کارشناسی و استعلام مدارک، با اطلاعات مستند در اختیار شما قرار می‌گیرد.',
   image: HERO_IMAGE,
 };
 const DEFAULT_ABOUT_PREVIEW = {
-  title: 'درباره املاک سپنتا',
-  description: 'املاک سپنتا با تمرکز بر ارائه خدمات تخصصی در حوزه خرید، فروش و اجاره املاک، تلاش می‌کند تجربه‌ای مطمئن، شفاف و حرفه‌ای برای مشتریان فراهم کند.\n\nما با شناخت بازار املاک و توجه به نیازهای هر مشتری، مسیر انتخاب و انجام معاملات ملکی را ساده‌تر و هدفمندتر می‌کنیم.',
+  title: 'درباره دپارتمان املاک سپنتا',
+  description: 'دپارتمان املاک سپنتا با تمرکز بر ارائه خدمات تخصصی در حوزه خرید، فروش و اجاره املاک، تلاش می‌کند تجربه‌ای مطمئن، شفاف و حرفه‌ای برای مشتریان فراهم کند.\n\nما با شناخت بازار املاک و توجه به نیازهای هر مشتری، مسیر انتخاب و انجام معاملات ملکی را ساده‌تر و هدفمندتر می‌کنیم.',
   buttonText: 'درباره ما بیشتر بدانید',
   image: '/about-us/1c9f94b4-b179-4215-b601-211af704e202.jpeg',
   visible: true,
@@ -72,9 +75,9 @@ const CATEGORY_CARDS: {
   },
   {
     key: 'land',
-    path: '/land',
-    image: '/src/assets/images/property_land_parcel_1797409350310.jpg',
-    icon: Compass,
+    path: '/partnership',
+    image: '/src/assets/images/hero_sepanta_architecture_1797409349009.jpg',
+    icon: HardHat,
   },
   {
     key: 'other',
@@ -198,7 +201,7 @@ export function LandingPage({
   const handleHeroSearch = (e: FormEvent) => {
     e.preventDefault();
     if (!searchQuery.trim() && !searchMinArea && searchCategory !== 'all') {
-      onNavigate(`/${searchCategory}`);
+      onNavigate(searchCategory === "land" ? "/partnership" : `/${searchCategory}`);
     }
   };
 
@@ -219,7 +222,7 @@ export function LandingPage({
       setLeadSent(true);
       onNotify(
         'درخواست شما با موفقیت ثبت شد',
-        'درخواست شما در املاک سپنتا ثبت گردید. کارشناسان ما به‌زودی با شما تماس می‌گیرند.',
+        'درخواست شما در دپارتمان املاک سپنتا ثبت گردید. کارشناسان ما به‌زودی با شما تماس می‌گیرند.',
       );
       setLeadName('');
       setLeadPhone('');
@@ -231,21 +234,21 @@ export function LandingPage({
     }
   };
 
-  const handleMessengerClick = async (messenger: 'whatsapp' | 'bale' | 'rubika') => {
+  const handleMessengerClick = async (messenger: 'whatsapp' | 'bale' | 'rubika' | 'telegram') => {
     const msg = buildGeneralInquiryMessage(leadName, leadPhone, leadMessage);
     if (messenger === 'whatsapp') {
       window.open(getWhatsAppUrl(OFFICE_MOBILE, msg), '_blank', 'noopener,noreferrer');
-      onNotify('واتساپ باز شد', 'متن درخواست شما آماده ارسال در واتساپ املاک سپنتا است.');
+      onNotify('واتساپ باز شد', 'متن درخواست شما آماده ارسال در واتساپ دپارتمان املاک سپنتا است.');
       return;
     }
-    const copied = await copyMessageSilently(msg);
-    const url = messenger === 'bale' ? getBaleUrl(OFFICE_MOBILE) : getRubikaUrl(OFFICE_MOBILE);
+    const url = messenger === 'telegram' ? getTelegramUrl(OFFICE_MOBILE) : messenger === 'bale' ? getBaleUrl(OFFICE_MOBILE) : getRubikaUrl(OFFICE_MOBILE);
     window.open(url, '_blank', 'noopener,noreferrer');
-    const appName = messenger === 'bale' ? 'بله' : 'روبیکا';
+    const copied = await copyMessageSilently(msg);
+    const appName = messenger === 'telegram' ? 'تلگرام' : messenger === 'bale' ? 'بله' : 'روبیکا';
     onNotify(
       `پیام‌رسان ${appName} باز شد`,
       copied
-        ? `متن درخواست شما کپی شد؛ در صفحه ${appName} کافیست پیام را Paste و ارسال کنید.`
+        ? `متن درخواست شما کپی شد؛ در صفحه ${appName} کافیست پیام را جای‌گذاری و ارسال کنید.`
         : `لطفاً پیام خود را در صفحه ${appName} ارسال نمایید.`,
     );
   };
@@ -275,21 +278,21 @@ export function LandingPage({
           <div className="relative z-30 max-w-4xl mx-auto bg-white/85 backdrop-blur-xs border border-[#D9A441]/30 rounded-2xl p-6 sm:p-9 space-y-6 shadow-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs font-semibold text-[#007E7A] tracking-wide">
-                {heroContent.kicker}
+                {normalizeBrand(heroContent.kicker) === "مرجع تخصصی معاملات و مشاوره دپارتمان املاک سپنتا" ? DEFAULT_HERO_CONTENT.kicker : normalizeBrand(heroContent.kicker)}
               </p>
               <PWAInstallButton label="نصب نسخه اپلیکیشن" variant="compact" />
             </div>
 
             <div className="space-y-3">
               <h1
-                className="font-extrabold text-[#454545] leading-[1.25]"
-                style={{ fontSize: 'clamp(1.85rem, 3.4vw, 2.85rem)' }}
+                className="sepanta-hero-heading text-[#454545]"
+                style={{ fontSize: 'clamp(1.65rem, 3.2vw, 2.65rem)' }}
               >
-                {heroContent.title}
+                {normalizeBrand(heroContent.title) === "انتخاب دقیق ملک با تایید تخصصی در دپارتمان املاک سپنتا" ? DEFAULT_HERO_CONTENT.title : normalizeBrand(heroContent.title)}
               </h1>
 
               <p className="text-sm sm:text-base text-[#454545]/80 leading-relaxed max-w-2xl">
-                {heroContent.description}
+                {normalizeBrand(heroContent.description).replace("زمین و املاک تجاری", "مشارکت در ساخت و املاک تجاری")}
               </p>
             </div>
 
@@ -323,7 +326,7 @@ export function LandingPage({
                     <option value="all">همه بخش‌ها</option>
                     <option value="sale">فروش</option>
                     <option value="rent">اجاره</option>
-                    <option value="land">زمین</option>
+                    <option value="land">مشارکت و ساخت</option>
                     <option value="other">تجاری و سایر</option>
                   </select>
                 </div>
@@ -354,7 +357,7 @@ export function LandingPage({
                   onClick={() => onNavigate('/about')}
                   className="font-semibold text-[#454545] hover:text-[#007E7A] cursor-pointer"
                 >
-                  درباره املاک سپنتا
+                  درباره دپارتمان املاک سپنتا
                 </button>
               </div>
               <span className="text-[#454545]/60 tabular-nums">
@@ -414,14 +417,14 @@ export function LandingPage({
 
       {aboutPreview.visible && (
         <section className="mx-auto w-full max-w-[1180px] px-4 sm:px-6 lg:px-8" aria-labelledby="about-preview-title">
-          <div className="grid items-center gap-8 rounded-[28px] border border-[#D9A441]/25 bg-[#FBFAF7] p-5 sm:p-8 md:grid-cols-2 md:gap-12 lg:p-12">
+          <div className="grid items-center gap-8 rounded-[28px] border border-[#D9A441]/25 bg-[#FBFAF7] about-preview-surface p-5 sm:p-8 md:grid-cols-2 md:gap-12 lg:p-12">
             <div className="space-y-5">
               <p className="text-xs font-semibold tracking-[0.16em] text-[#9A762F]">سپنتا · مشاور املاک شما</p>
               <h2 id="about-preview-title" className="text-2xl font-bold leading-tight text-[#263532] sm:text-3xl">
-                {aboutPreview.title}
+                {normalizeBrand(aboutPreview.title)}
               </h2>
               <p className="whitespace-pre-line text-sm leading-8 text-[#596461] sm:text-base">
-                {aboutPreview.description}
+                {normalizeBrand(aboutPreview.description)}
               </p>
               <div className="flex justify-start">
                 <button
@@ -429,13 +432,13 @@ export function LandingPage({
                   onClick={() => onNavigate('/about')}
                   className="inline-flex items-center rounded-full bg-[#1D5A50] px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#16473F]"
                 >
-                  {aboutPreview.buttonText}
+                  {normalizeBrand(aboutPreview.buttonText)}
                 </button>
               </div>
             </div>
             <img
               src={aboutPreview.image}
-              alt="املاک سپنتا"
+              alt="دپارتمان املاک سپنتا"
               className="aspect-square w-full rounded-[24px] object-cover shadow-[0_24px_70px_-35px_rgba(27,45,43,0.5)]"
             />
           </div>
@@ -489,7 +492,7 @@ export function LandingPage({
                 <div className="space-y-1">
                   <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#D9A441]">
                     <Star className="w-4 h-4 fill-[#D9A441]" />
-                    <span>منتخب و ویژه املاک سپنتا</span>
+                    <span>منتخب و ویژه دپارتمان املاک سپنتا</span>
                   </div>
                   <h2 className="text-2xl font-extrabold text-[#454545]">
                     بخش برترین‌ها و تازه‌ترین‌ها
@@ -556,7 +559,7 @@ export function LandingPage({
                   </div>
                   <button
                     type="button"
-                    onClick={() => onNavigate(`/${cat}`)}
+                    onClick={() => onNavigate(cat === "land" ? "/partnership" : `/${cat}`)}
                     className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#007E7A] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     مشاهده صفحه اختصاصی {CATEGORY_LABELS[cat]}
@@ -602,15 +605,9 @@ export function LandingPage({
             <div className="pt-1 space-y-3">
               <div className="text-xs text-[#454545]/85 space-y-1">
                 <span className="block font-semibold text-[#454545]">
-                  شماره پشتیبانی تیم املاک سپنتا:
+                  شماره پشتیبانی تیم دپارتمان املاک سپنتا:
                 </span>
-                <a
-                  href="tel:+989134605450"
-                  dir="ltr"
-                  className="inline-block text-sm font-bold text-[#007E7A] hover:underline tabular-nums"
-                >
-                  +98 913 460 5450
-                </a>
+                <OfficeContacts />
               </div>
               <span className="block text-xs font-semibold text-[#454545]">
                 ارتباط مستقیم در پیام‌رسان‌ها:
@@ -640,6 +637,9 @@ export function LandingPage({
                   <Send className="w-3.5 h-3.5 text-[#009F9B]" />
                   روبیکا
                 </button>
+                <button type="button" onClick={() => handleMessengerClick('telegram')} className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-[#176A9C] rounded-lg hover:bg-[#12577F] cursor-pointer">
+                  <Send className="w-3.5 h-3.5" /> تلگرام
+                </button>
               </div>
             </div>
           </div>
@@ -649,7 +649,7 @@ export function LandingPage({
               <div className="bg-white border border-[#009F9B] rounded-xl p-5 text-sm text-[#454545] space-y-2">
                 <p className="font-bold text-[#007E7A]">درخواست مشاوره شما ثبت شد.</p>
                 <p className="text-xs text-[#454545]/80">
-                  در اسرع وقت تیم کارشناسی املاک سپنتا با شما تماس خواهد گرفت.
+                  در اسرع وقت تیم کارشناسی دپارتمان املاک سپنتا با شما تماس خواهد گرفت.
                 </p>
                 <button
                   type="button"

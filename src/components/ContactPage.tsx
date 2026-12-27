@@ -1,3 +1,5 @@
+import { OFFICE_ADDRESS } from '../data/office';
+import { OfficeContacts } from './OfficeContacts';
 import { useState, type FormEvent } from 'react';
 import { Clock, Mail, MapPin, MessageCircle, Phone, Send } from 'lucide-react';
 import { apiFetch } from '../utils/format';
@@ -6,6 +8,7 @@ import {
   copyMessageSilently,
   getBaleUrl,
   getRubikaUrl,
+  getTelegramUrl,
   getWhatsAppUrl,
 } from '../utils/messaging';
 
@@ -42,8 +45,8 @@ export function ContactPage({ onNavigate, onNotify, officePhone }: ContactPagePr
       });
       setSent(true);
       onNotify(
-        'پیام شما در املاک سپنتا ثبت شد',
-        'درخواست شما با موفقیت در املاک سپنتا ثبت شد و به‌زودی کارشناسان ما با شما تماس می‌گیرند.',
+        'پیام شما در دپارتمان املاک سپنتا ثبت شد',
+        'درخواست شما با موفقیت در دپارتمان املاک سپنتا ثبت شد و به‌زودی کارشناسان ما با شما تماس می‌گیرند.',
       );
       setName('');
       setPhone('');
@@ -55,21 +58,21 @@ export function ContactPage({ onNavigate, onNotify, officePhone }: ContactPagePr
     }
   };
 
-  const handleMessenger = async (messenger: 'whatsapp' | 'bale' | 'rubika') => {
+  const handleMessenger = async (messenger: 'whatsapp' | 'bale' | 'rubika' | 'telegram') => {
     const text = buildGeneralInquiryMessage(name, phone, message);
     if (messenger === 'whatsapp') {
       window.open(getWhatsAppUrl(OFFICE_MOBILE, text), '_blank', 'noopener,noreferrer');
-      onNotify('واتساپ املاک سپنتا باز شد', 'متن پیام شما آماده ارسال در واتساپ است.');
+      onNotify('واتساپ دپارتمان املاک سپنتا باز شد', 'متن پیام شما آماده ارسال در واتساپ است.');
       return;
     }
-    const copied = await copyMessageSilently(text);
-    const url = messenger === 'bale' ? getBaleUrl(OFFICE_MOBILE) : getRubikaUrl(OFFICE_MOBILE);
+    const url = messenger === 'telegram' ? getTelegramUrl(OFFICE_MOBILE) : messenger === 'bale' ? getBaleUrl(OFFICE_MOBILE) : getRubikaUrl(OFFICE_MOBILE);
     window.open(url, '_blank', 'noopener,noreferrer');
-    const appName = messenger === 'bale' ? 'بله' : 'روبیکا';
+    const copied = await copyMessageSilently(text);
+    const appName = messenger === 'telegram' ? 'تلگرام' : messenger === 'bale' ? 'بله' : 'روبیکا';
     onNotify(
       `پیام‌رسان ${appName} باز شد`,
       copied
-        ? `متن پیام شما کپی شد؛ در ${appName} Paste و ارسال کنید.`
+        ? `متن پیام شما کپی شد؛ در ${appName} جای‌گذاری و ارسال کنید.`
         : `لطفاً پیام خود را در ${appName} ارسال نمایید.`,
     );
   };
@@ -77,7 +80,7 @@ export function ContactPage({ onNavigate, onNotify, officePhone }: ContactPagePr
   return (
     <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-10">
       <div className="border-b border-[#D9A441]/30 pb-6 space-y-2">
-        <p className="text-xs font-semibold text-[#007E7A]">ارتباط مستقیم با تیم املاک سپنتا</p>
+        <p className="text-xs font-semibold text-[#007E7A]">ارتباط مستقیم با تیم دپارتمان املاک سپنتا</p>
         <h1 className="text-3xl font-extrabold text-[#454545]">تماس با ما</h1>
         <p className="text-sm text-[#454545]/75 max-w-2xl">
           برای سپردن فایل ملکی، هماهنگی بازدید حضوری، مشاوره حقوقی معاملات یا همکاری به عنوان مشاور با ما در ارتباط باشید.
@@ -95,7 +98,7 @@ export function ContactPage({ onNavigate, onNotify, officePhone }: ContactPagePr
               <div>
                 <h2 className="text-sm font-bold text-[#454545]">نشانی دفتر مرکزی</h2>
                 <p className="text-xs text-[#454545]/80 mt-1 leading-relaxed">
-                  اصفهان، خیابان وحید، ابتدای خیابان خاقانی، روبروی خانه نان، ساختمان سپنتا، طبقه همکف
+                  {OFFICE_ADDRESS}
                 </p>
               </div>
             </div>
@@ -113,7 +116,7 @@ export function ContactPage({ onNavigate, onNotify, officePhone }: ContactPagePr
                 >
                   {officePhone}
                 </a>
-                <p className="text-xs text-[#454545]/75 mt-1">برای تماس مستقیم با دفتر املاک سپنتا، شماره را لمس کنید.</p>
+                <p className="text-xs text-[#454545]/75 mt-1">برای تماس مستقیم با دفتر دپارتمان املاک سپنتا، شماره را لمس کنید.</p>
               </div>
             </div>
 
@@ -122,16 +125,10 @@ export function ContactPage({ onNavigate, onNotify, officePhone }: ContactPagePr
                 <Phone className="w-5 h-5" />
               </div>
               <div>
-                <h2 className="text-sm font-bold text-[#454545]">شماره پشتیبانی تیم املاک سپنتا</h2>
-                <a
-                  href="tel:+989134605450"
-                  dir="ltr"
-                  className="inline-block text-sm font-bold text-[#007E7A] hover:underline mt-1 tabular-nums"
-                >
-                  +98 913 460 5450
-                </a>
+                <h2 className="text-sm font-bold text-[#454545]">شماره پشتیبانی تیم دپارتمان املاک سپنتا</h2>
+                <OfficeContacts />
                 <p className="text-xs text-[#454545]/75 mt-1">
-                  پاسخگویی تلفنی، هماهنگی بازدید و ارتباط مستقیم در واتساپ، بله و روبیکا
+                  پاسخگویی تلفنی، هماهنگی بازدید و ارتباط مستقیم در واتساپ، تلگرام، بله و روبیکا
                 </p>
               </div>
             </div>
@@ -161,7 +158,7 @@ export function ContactPage({ onNavigate, onNotify, officePhone }: ContactPagePr
             {/* Social / Messengers */}
             <div className="pt-4 border-t border-slate-200 space-y-2.5">
               <h2 className="text-xs font-bold text-[#454545]">گفتگوی مستقیم در پیام‌رسان‌ها</h2>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => handleMessenger('whatsapp')}
@@ -186,6 +183,9 @@ export function ContactPage({ onNavigate, onNotify, officePhone }: ContactPagePr
                   <Send className="w-3.5 h-3.5 text-[#009F9B]" />
                   روبیکا
                 </button>
+                <button type="button" onClick={() => handleMessenger('telegram')} className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-[#176A9C] rounded-lg hover:bg-[#12577F] cursor-pointer">
+                  <Send className="w-3.5 h-3.5" /> تلگرام
+                </button>
               </div>
             </div>
           </div>
@@ -196,7 +196,7 @@ export function ContactPage({ onNavigate, onNotify, officePhone }: ContactPagePr
           <div>
             <h2 className="text-xl font-extrabold text-[#454545]">ارسال پیام و درخواست مشاوره</h2>
             <p className="text-xs text-[#454545]/70 mt-1">
-              پیام شما مستقیماً توسط کارشناسان املاک سپنتا دریافت و پیگیری می‌شود.
+              پیام شما مستقیماً توسط کارشناسان دپارتمان املاک سپنتا دریافت و پیگیری می‌شود.
             </p>
           </div>
 
@@ -281,7 +281,7 @@ export function ContactPage({ onNavigate, onNotify, officePhone }: ContactPagePr
                 disabled={submitting}
                 className="px-6 py-3 text-sm font-semibold text-white bg-[#009F9B] rounded-lg hover:bg-[#007E7A] disabled:opacity-60 transition-colors cursor-pointer"
               >
-                {submitting ? 'در حال ارسال...' : 'ارسال پیام به املاک سپنتا'}
+                {submitting ? 'در حال ارسال...' : 'ارسال پیام به دپارتمان املاک سپنتا'}
               </button>
             </form>
           )}

@@ -1,3 +1,4 @@
+import { OfficeContacts } from './OfficeContacts';
 import { useState } from 'react';
 import { Menu, Moon, Phone, Sun, X } from 'lucide-react';
 import type { AuthUser } from '../types';
@@ -26,7 +27,7 @@ export function Header({
     { label: 'خانه', path: '/' },
     { label: 'فروش', path: '/sale' },
     { label: 'اجاره', path: '/rent' },
-    { label: 'زمین', path: '/land' },
+    { label: 'مشارکت و ساخت', path: '/partnership' },
     { label: 'تجاری', path: '/other' },
     { label: 'بیشتر بدانید', path: '/blog' },
     { label: 'درباره ما', path: '/about' },
@@ -62,20 +63,20 @@ export function Header({
             e.preventDefault();
             handleNav('/');
           }}
-          aria-label="املاک سپنتا - صفحه اصلی"
+          aria-label="دپارتمان املاک سپنتا - صفحه اصلی"
           className="inline-flex items-center gap-2 shrink-0 rounded-lg dark:bg-[#FFFFFF] dark:px-2.5 dark:py-1 transition-colors"
         >
           {!logoError ? (
             <img
               src="/icon.svg"
-              alt="املاک سپنتا"
+              alt="دپارتمان املاک سپنتا"
               referrerPolicy="no-referrer"
               onError={() => setLogoError(true)}
               className="h-7 md:h-8 lg:h-9 w-auto object-contain"
             />
           ) : (
             <span className="text-lg font-extrabold tracking-tight text-[#454545] whitespace-nowrap">
-              املاک سپنتا
+              دپارتمان املاک سپنتا
             </span>
           )}
         </a>
@@ -85,7 +86,7 @@ export function Header({
           {navLinks.map((item) => {
             const isActive =
               currentPath === item.path ||
-              (item.path === '/blog' && currentPath.startsWith('/blog/'));
+              (item.path === '/partnership' && currentPath === '/land') || (item.path === '/blog' && currentPath.startsWith('/blog/'));
             return (
               <a
                 key={item.path}
@@ -112,7 +113,7 @@ export function Header({
             href={`tel:${officePhone}`}
             dir="ltr"
             className="hidden items-center gap-1.5 rounded-lg border border-[#D9A441]/50 px-2.5 py-2 text-xs font-semibold text-[#007E7A] hover:bg-[#F5F6F6] sm:inline-flex"
-            aria-label={`تماس با دفتر املاک سپنتا، ${officePhone}`}
+            aria-label={`تماس با دفتر دپارتمان املاک سپنتا، ${officePhone}`}
           >
             <Phone className="h-4 w-4" aria-hidden="true" />
             {officePhone}
@@ -167,6 +168,7 @@ export function Header({
             <Phone className="h-4 w-4" aria-hidden="true" />
             تماس با دفتر: {officePhone}
           </a>
+          <div className="mb-2 rounded-lg border border-slate-200 p-3 text-sm"><OfficeContacts /></div>
           {navLinks.map((item) => (
             <a
               key={item.path}
@@ -177,7 +179,7 @@ export function Header({
               }}
               className={`block px-3 py-2.5 rounded-lg text-sm font-medium ${
                 currentPath === item.path ||
-                (item.path === '/blog' && currentPath.startsWith('/blog/'))
+                (item.path === '/partnership' && currentPath === '/land') || (item.path === '/blog' && currentPath.startsWith('/blog/'))
                   ? 'bg-[#009F9B]/10 text-[#007E7A]'
                   : 'text-[#454545] hover:bg-[#F5F6F6]'
               }`}

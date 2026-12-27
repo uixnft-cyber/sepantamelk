@@ -1,3 +1,5 @@
+import { adminChatRoute, publicChatRoute } from './liveChat';
+import { listArticles, parseArticle, saveArticle } from './blog';
 type Portal = 'public' | 'admin' | 'agent' | 'unknown';
 type Role = 'admin' | 'agent';
 type UserStatus = 'pending' | 'active' | 'suspended';
@@ -605,6 +607,9 @@ function mapProperty(row: Record<string, unknown>): Record<string, unknown> {
 function mapPublicProperty(row: Record<string, unknown>): Record<string, unknown> {
   const property = mapProperty(row);
   delete property.adminNote;
+  if (row.agent_name) property.consultantName = String(row.agent_name);
+  if (row.agent_phone) property.consultantPhone = String(row.agent_phone);
+  if (row.agent_photo) property.consultantPhoto = '/api/agent-photo/' + encodeURIComponent(String(row.consultant_id));
   return property;
 }
 
@@ -708,13 +713,14 @@ async function adminRoute(
   if (!pathname.startsWith('/api/admin/') && !pathname.startsWith('/api/v1/admin/')) return null;
   const unauthorized = await requireRole(session, 'admin');
   if (unauthorized) return unauthorized;
+  if (pathname.startsWith('/api/admin/chat/')) return adminChatRoute(request, env.DB, session!.id, readBoundedJsonBody);
 
   if (pathname === '/api/admin/overview' && request.method === 'GET') {
     const [properties, agents, inquiries, customers, approvals] = await Promise.all([
       env.DB.prepare('SELECT * FROM properties ORDER BY created_at DESC').all<Record<string, unknown>>(),
       env.DB.prepare(
-        `SELECT u.id, u.full_name AS fullName, u.email, u.username, u.status, a.phone, a.specialty, a.license_code AS licenseCode
-         FROM users u LEFT JOIN agents a ON a.user_id = u.id WHERE u.role = 'agent' ORDER BY u.created_at DESC`,
+        `SELECT u.id, u.full_name AS fullName, u.email, u.username, u.status, a.phone, a.specialty, a.license_code AS licenseCode, s.key AS photoKey
+         FROM users u LEFT JOIN agents a ON a.user_id = u.id LEFT JOIN application_settings s ON s.key='agent.photo.'||u.id WHERE u.role = 'agent' ORDER BY u.created_at DESC`,
       ).all<Record<string, unknown>>(),
       env.DB.prepare('SELECT * FROM inquiries ORDER BY created_at DESC').all<Record<string, unknown>>(),
       env.DB.prepare('SELECT COUNT(*) AS count FROM customers').first<{ count: number }>(),
@@ -730,6 +736,8 @@ async function adminRoute(
         phone: agent.phone || '',
         specialty: agent.specialty || '',
         status: agent.status,
+        licenseCode: agent.licenseCode || '',
+        photoUrl: agent.photoKey ? '/api/agent-photo/'+agent.id : '',
       })),
       inquiries: inquiries.results,
       analytics: {
@@ -1101,25 +1109,6 @@ async function adminRoute(
     });
   }
 
-  if (pathname === '/api/v1/admin/secrets/metadata' && request.method === 'GET') {
-    const secretMetadata = [
-      { name: 'SESSION_SECRET', required: true, purpose: 'Session signing and administrator TOTP encryption.' },
-      { name: 'TURNSTILE_SECRET_KEY', required: true, purpose: 'Server-side Turnstile verification for authentication.' },
-      { name: 'EMAIL_API_KEY', required: true, purpose: 'Agent verification and password-reset email delivery.' },
-      { name: 'ADMIN_BOOTSTRAP_KEY', required: false, purpose: 'One-time first-administrator setup; remove after bootstrap.' },
-    ].map(({ name, required, purpose }) => ({
-      name,
-      purpose,
-      required,
-      configured: Boolean(env[name as keyof Env]),
-    }));
-    return json({
-      secrets: secretMetadata,
-      valuesExposed: false,
-      management: 'Configure and rotate secrets through Cloudflare Workers Secrets.',
-    });
-  }
-
   if (pathname.startsWith('/api/admin/cms/') && request.method === 'GET') {
     const slug = normalizeText(pathname.split('/').pop(), 80) || 'home';
     const page = await env.DB.prepare('SELECT * FROM website_pages WHERE slug = ?').bind(slug)
@@ -1244,21 +1233,26 @@ async function adminRoute(
   }
 
   if (pathname === '/api/admin/news' && request.method === 'GET') {
-    const articles = await env.DB.prepare('SELECT * FROM news_articles ORDER BY updated_at DESC').all();
-    return json({ articles: articles.results });
+    return json({ articles: await listArticles(env.DB, true) });
   }
-  if (pathname === '/api/admin/news' && request.method === 'POST') {
-    const body = await readJsonBody<Record<string, unknown>>(request);
-    const title = normalizeText(body?.title, 180);
-    const slug = normalizeText(body?.slug, 180).toLowerCase();
-    if (!title || !/^[a-z0-9-]{2,180}$/.test(slug)) return error('A title and valid URL slug are required.');
-    const id = randomId('news');
-    const now = new Date().toISOString();
-    await env.DB.prepare(
-      `INSERT INTO news_articles (id, slug, title, summary, body, status, author_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, 'draft', ?, ?, ?)`,
-    ).bind(id, slug, title, normalizeText(body?.summary, 500), normalizeText(body?.body, 50_000), session!.id, now, now).run();
-    return json({ id, status: 'draft' }, 201);
+  const newsMatch = pathname.match(/^\/api\/admin\/news\/([a-z0-9-]{2,180})$/);
+  if ((pathname === '/api/admin/news' && request.method === 'POST') || (newsMatch && request.method === 'PUT')) {
+    const { value: body, tooLarge } = await readBoundedJsonBody<Record<string, unknown>>(request, 256_000);
+    if (tooLarge) return error('حجم متن بیش از حد مجاز است.', 413);
+    const slug = newsMatch?.[1] || normalizeText(body?.slug,180).toLowerCase();
+    const article = parseArticle(body, slug);
+    if (!article) return error('اطلاعات مقاله نامعتبر است.');
+    const existing = (await listArticles(env.DB,true)).find(a => a.slug === slug);
+    if (request.method === 'POST' && existing) return error('نشانی مقاله تکراری است.',409);
+    if (request.method === 'PUT' && !existing) return error('مقاله یافت نشد.',404);
+    await saveArticle(env.DB,article,session!.id);
+    return json({article},request.method === 'POST' ? 201 : 200);
+  }
+  if (newsMatch && request.method === 'DELETE') {
+    const article = (await listArticles(env.DB,true)).find(a => a.slug === newsMatch[1]);
+    if (!article) return error('مقاله یافت نشد.',404);
+    await saveArticle(env.DB,{...article,status:'deleted'},session!.id);
+    return json({deleted:true});
   }
 
   return error('مسیر مدیریتی یافت نشد.', 404);
@@ -1422,10 +1416,10 @@ async function agentRoute(
   if (pathname === '/api/consultant/profile' && request.method === 'GET') {
     const profile = await env.DB.prepare(
       `SELECT u.id, u.full_name AS fullName, u.email, u.username, u.status, a.phone,
-              a.specialty, a.license_code AS licenseCode
-       FROM users u JOIN agents a ON a.user_id=u.id WHERE u.id=?`,
+              a.specialty, a.license_code AS licenseCode, s.value_json AS photoKeyJson
+       FROM users u JOIN agents a ON a.user_id=u.id LEFT JOIN application_settings s ON s.key='agent.photo.'||u.id WHERE u.id=?`,
     ).bind(agentId).first<Record<string, unknown>>();
-    return profile ? json({ profile }) : error('Agent profile not found.', 404);
+    return profile ? json({ profile: {...profile, photoKey: profile.photoKeyJson ? JSON.parse(String(profile.photoKeyJson)) : '', photoUrl: profile.photoKeyJson ? '/api/agent-photo/'+agentId : ''} }) : error('Agent profile not found.', 404);
   }
 
   if (pathname === '/api/consultant/profile' && request.method === 'PUT') {
@@ -1436,10 +1430,24 @@ async function agentRoute(
     if (fullName.length < 3 || !/^[0-9+\-\s]{8,24}$/.test(phone) || !specialty) {
       return error('Profile details are invalid.');
     }
-    await env.DB.prepare('UPDATE users SET full_name=?, updated_at=? WHERE id=? AND role=\'agent\'')
-      .bind(fullName, new Date().toISOString(), agentId).run();
-    await env.DB.prepare('UPDATE agents SET phone=?, specialty=? WHERE user_id=?')
-      .bind(phone, specialty, agentId).run();
+    const now = new Date().toISOString();
+    const statements = [
+      env.DB.prepare("UPDATE users SET full_name=?, updated_at=? WHERE id=? AND role='agent'").bind(fullName, now, agentId),
+      env.DB.prepare('UPDATE agents SET phone=?, specialty=? WHERE user_id=?').bind(phone, specialty, agentId),
+      env.DB.prepare('UPDATE properties SET consultant_name=?, consultant_phone=? WHERE consultant_id=?').bind(fullName, phone, agentId),
+    ];
+    if (typeof body?.photoKey === 'string') {
+      if (body.photoKey) {
+        const asset = await env.DB.prepare("SELECT object_key FROM media_assets WHERE object_key=? AND owner_id=? AND mime_type='image/jpeg' AND size_bytes<1000000 AND property_id IS NULL").bind(body.photoKey, agentId).first();
+        if (!asset) return error('تصویر پروفایل معتبر نیست.', 400);
+        statements.push(env.DB.prepare("INSERT INTO application_settings (key,value_json,updated_by,updated_at) VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by").bind('agent.photo.'+agentId,JSON.stringify(body.photoKey),agentId,now));
+      } else statements.push(env.DB.prepare('DELETE FROM application_settings WHERE key=?').bind('agent.photo.'+agentId));
+    }
+    if (!env.DB.batch) return error('ذخیره پروفایل موقتاً در دسترس نیست.',503);
+    try { await env.DB.batch(statements); } catch (cause) {
+      if (cause instanceof Error && /unique|constraint/i.test(cause.message)) return error('شماره تماس قبلاً ثبت شده است.',409);
+      throw cause;
+    }
     return json({ updated: true });
   }
 
@@ -1504,13 +1512,37 @@ async function agentRoute(
     ).bind(id, agentId, name, email || null, phone, requirements, now, now).run();
     return json({ customer: { id, fullName: name, email: email || null, phone, createdAt: now } }, 201);
   }
+  const customerArchiveMatch = pathname.match(/^\/api\/(?:consultant|agent)\/customers\/([^/]+)\/status$/);
+  if (customerArchiveMatch && request.method === 'PATCH') {
+    const customerId = decodeURIComponent(customerArchiveMatch[1]);
+    const body = await readJsonBody<Record<string, unknown>>(request);
+    if (body?.status !== 'active' && body?.status !== 'archived') return error('وضعیت مشتری نامعتبر است.');
+    const result = await env.DB.prepare('UPDATE customers SET status=?,updated_at=? WHERE id=? AND agent_id=?')
+      .bind(body.status, new Date().toISOString(), customerId, agentId).run();
+    if (!result.meta?.changes) return error('مشتری یافت نشد.',404);
+    return json({ updated: true });
+  }
+  const activityStatusMatch = pathname.match(/^\/api\/(?:consultant|agent)\/customers\/([^/]+)\/activities\/([^/]+)\/status$/);
+  if (activityStatusMatch && request.method === 'PATCH') {
+    const customerId = decodeURIComponent(activityStatusMatch[1]);
+    const activityId = decodeURIComponent(activityStatusMatch[2]);
+    const body = await readJsonBody<Record<string, unknown>>(request);
+    if (!['pending','approved','rejected'].includes(String(body?.status))) return error('وضعیت پیگیری نامعتبر است.');
+    const owned = await env.DB.prepare('SELECT ca.id FROM customer_activities ca JOIN customers c ON c.id=ca.customer_id WHERE ca.id=? AND ca.customer_id=? AND ca.agent_id=? AND c.agent_id=?')
+      .bind(activityId,customerId,agentId,agentId).first();
+    if (!owned) return error('یادداشت یافت نشد.',404);
+    await env.DB.prepare('INSERT INTO customer_activity_followup_states(activity_id,status,updated_at) VALUES (?,?,?) ON CONFLICT(activity_id) DO UPDATE SET status=excluded.status,updated_at=excluded.updated_at')
+      .bind(activityId,body!.status,new Date().toISOString()).run();
+    return json({ updated: true });
+  }
   const followupMatch = pathname.match(/^\/api\/(?:consultant|agent)\/customers\/([^/]+)\/activities$/);
   if (followupMatch && request.method === 'GET') {
     const customerId = decodeURIComponent(followupMatch[1]);
     const activities = await env.DB.prepare(
       `SELECT ca.id, ca.customer_id AS customerId, ca.activity_type AS type, ca.note,
-              ca.follow_up_at AS followUpAt, ca.created_at AS createdAt
+              ca.follow_up_at AS followUpAt, ca.created_at AS createdAt, COALESCE(fs.status,'pending') AS status
        FROM customer_activities ca JOIN customers c ON c.id=ca.customer_id
+       LEFT JOIN customer_activity_followup_states fs ON fs.activity_id=ca.id
        WHERE ca.customer_id=? AND ca.agent_id=? AND c.agent_id=? ORDER BY ca.created_at DESC`,
     ).bind(customerId, agentId, agentId).all<Record<string, unknown>>();
     return json({ activities: activities.results });
@@ -1525,12 +1557,18 @@ async function agentRoute(
     if (followUpAt && !Number.isFinite(Date.parse(followUpAt))) return error('Follow-up date is invalid.');
     const id = randomId('activity');
     const createdAt = new Date().toISOString();
-    await env.DB.prepare(
-      `INSERT INTO customer_activities (id, customer_id, agent_id, activity_type, note, follow_up_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(id, customerId, agentId, normalizeText(body?.type, 40) || 'note',
-      normalizeText(body?.note, 1000), followUpAt || null, createdAt).run();
-    return json({ activity: { id, customerId, type: body?.type || 'note', createdAt } }, 201);
+    const note = normalizeText(body?.note, 1000);
+    const type = normalizeText(body?.type, 40) || 'note';
+    const status = body?.status || 'pending';
+    if (!note || !['pending','approved','rejected'].includes(String(status))) return error('یادداشت یا وضعیت پیگیری نامعتبر است.');
+    if (!env.DB.batch) return error('ذخیره یادداشت موقتاً در دسترس نیست.',503);
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO customer_activities (id, customer_id, agent_id, activity_type, note, follow_up_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`).bind(id, customerId, agentId, type, note, followUpAt || null, createdAt),
+      env.DB.prepare('INSERT INTO customer_activity_followup_states(activity_id,status,updated_at) VALUES (?,?,?)').bind(id,status,createdAt),
+      env.DB.prepare('UPDATE customers SET updated_at=? WHERE id=? AND agent_id=?').bind(createdAt,customerId,agentId),
+    ]);
+    return json({ activity: { id, customerId, type, status, createdAt } }, 201);
   }
 
   if (pathname.endsWith('/appointments') && request.method === 'GET') {
@@ -1616,6 +1654,10 @@ async function handleApi(request: Request, env: Env, portal: Portal, requestId: 
 
   if (session?.role === 'agent' && session.status === 'pending' && isMutating && !authRoute) {
     return error('حساب شما منتظر تایید مدیر است؛ تا آن زمان فقط مشاهده کارتابل امکان‌پذیر است.', 403);
+  }
+  if (pathname === '/api/chat' || pathname.startsWith('/api/chat/')) {
+    if (portal !== 'public') return error('دسترسی غیرمجاز است.', 403);
+    return publicChatRoute(request, env.DB, readBoundedJsonBody, (key, hits, seconds) => consumeRateLimit(env, key, hits, seconds));
   }
   if (pathname.startsWith('/api/admin/') || pathname.startsWith('/api/v1/admin/')) {
     return (await adminRoute(request, env, session, url)) || error('مسیر مدیریتی یافت نشد.', 404);
@@ -1768,11 +1810,10 @@ async function handleApi(request: Request, env: Env, portal: Portal, requestId: 
       await env.DB.batch([
         env.DB.prepare(
           `INSERT INTO users (id, full_name, email, username, password_hash, role, status, email_verified, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, 'agent', 'pending', 0, ?, ?)`,
+           VALUES (?, ?, ?, ?, ?, 'agent', 'active', 0, ?, ?)`,
         ).bind(id, fullName, email, username, passwordHash, now, now),
         env.DB.prepare(
-          `INSERT INTO agents (user_id, phone, specialty, license_code, created_at)
-           VALUES (?, CASE WHEN EXISTS (SELECT 1 FROM agents WHERE replace(replace(phone, ' ', ''), '-', '')=?) THEN NULL ELSE ? END, ?, ?, ?)`,
+          `INSERT INTO agents (user_id, phone, specialty, license_code, created_at) VALUES (?, CASE WHEN EXISTS (SELECT 1 FROM agents WHERE replace(replace(phone,' ',''),'-','')=?) THEN NULL ELSE ? END, ?, ?, ?)`,
         ).bind(id, phone, phone, specialty, normalizeText(body?.licenseCode, 30) || null, now),
         env.DB.prepare(`INSERT INTO audit_logs (id, actor_id, actor_role, action, status_code, request_id, created_at)
           VALUES (?, ?, 'consultant', ?, 201, ?, ?)`)
@@ -1783,9 +1824,9 @@ async function handleApi(request: Request, env: Env, portal: Portal, requestId: 
       throw cause;
     }
     return json({
-      user: { id, name: fullName, email, username, phone, specialty, role: 'consultant', status: 'pending' },
-      pendingApproval: true,
-      message: 'ثبت‌نام انجام شد. تا تایید مدیر می‌توانید کارتابل خصوصی خود را مشاهده کنید.',
+      user: { id, name: fullName, email, username, phone, specialty, role: 'consultant', status: 'active' },
+      pendingApproval: false,
+      message: 'ثبت‌نام انجام شد. اکنون می‌توانید فایل ملکی ثبت کنید.',
     }, 201, sessionCookieHeaders('agent', token));
   }
 
@@ -1813,11 +1854,11 @@ async function handleApi(request: Request, env: Env, portal: Portal, requestId: 
     const email = normalizeText(body?.email, 254).toLowerCase();
     if (!validEmail(email)) return error('ایمیل معتبر نیست.');
     if (!env.EMAIL_API_KEY || !env.EMAIL_FROM) return error('بازیابی ایمیلی فعال نیست؛ با مدیریت تماس بگیرید.', 503);
-    {
+    if (validEmail(email)) {
       const user = await env.DB.prepare(
         `SELECT id FROM users WHERE lower(email)=? AND role='agent' AND status='active' AND email_verified=1`,
       ).bind(email).first<{ id: string }>();
-      if (user) {
+      if (user && env.EMAIL_API_KEY && env.EMAIL_FROM) {
         const token = encodeBase64Url(crypto.getRandomValues(new Uint8Array(32)));
         const now = new Date().toISOString();
         await env.DB.prepare(
@@ -1889,22 +1930,30 @@ async function handleApi(request: Request, env: Env, portal: Portal, requestId: 
     return json({ user: { ...user, role: user.role === 'agent' ? 'consultant' : user.role } });
   }
 
+  if (pathname === '/api/cms/blog' && request.method === 'GET') return json({articles: await listArticles(env.DB,false)});
+
   if ((pathname === '/api/properties' || pathname === '/api/v1/properties') && request.method === 'GET') {
     const category = url.searchParams.get('category');
     const search = (url.searchParams.get('search') || '').trim().toLowerCase();
     const featuredOnly = url.searchParams.get('featured') === 'true';
     const result = await env.DB.prepare(
-      `SELECT * FROM properties WHERE status='approved'
+      `SELECT p.*, u.full_name AS agent_name, a.phone AS agent_phone, s.key AS agent_photo
+       FROM properties p LEFT JOIN users u ON u.id=p.consultant_id AND u.role='agent' AND u.status='active'
+       LEFT JOIN agents a ON a.user_id=u.id LEFT JOIN application_settings s ON s.key='agent.photo.'||u.id
+       WHERE p.status='approved'
        AND (? IS NULL OR category=?) AND (?=0 OR featured=1)
-       AND (?='' OR lower(title || ' ' || city || ' ' || neighborhood || ' ' || code) LIKE ?)
-       ORDER BY featured DESC, is_new DESC, created_at DESC LIMIT 200`,
+       AND (?='' OR lower(p.title || ' ' || p.city || ' ' || p.neighborhood || ' ' || p.code) LIKE ?)
+       ORDER BY p.featured DESC, p.is_new DESC, p.created_at DESC LIMIT 200`,
     ).bind(category, category, Number(featuredOnly), search, `%${search}%`).all<Record<string, unknown>>();
     return json({ properties: result.results.map(mapPublicProperty) });
   }
 
   const propertyMatch = pathname.match(/^\/api\/(?:v1\/)?properties\/([^/]+)$/);
   if (propertyMatch && request.method === 'GET') {
-    const row = await env.DB.prepare(`SELECT * FROM properties WHERE id=? AND status='approved'`)
+    const row = await env.DB.prepare(`SELECT p.*, u.full_name AS agent_name, a.phone AS agent_phone, s.key AS agent_photo
+      FROM properties p LEFT JOIN users u ON u.id=p.consultant_id AND u.role='agent' AND u.status='active'
+      LEFT JOIN agents a ON a.user_id=u.id LEFT JOIN application_settings s ON s.key='agent.photo.'||u.id
+      WHERE p.id=? AND p.status='approved'`)
       .bind(decodeURIComponent(propertyMatch[1])).first<Record<string, unknown>>();
     return row ? json({ property: mapPublicProperty(row) }) : error('ملک مورد نظر یافت نشد.', 404);
   }
@@ -1948,6 +1997,19 @@ async function handleApi(request: Request, env: Env, portal: Portal, requestId: 
         content: parseJsonObject(section.content),
       })),
     });
+  }
+
+  const agentPhoto = pathname.match(/^\/api\/agent-photo\/([a-zA-Z0-9_-]+)$/);
+  if (agentPhoto && request.method === 'GET') {
+    const asset = await env.DB.prepare(`SELECT m.object_key AS objectKey FROM users u
+      JOIN application_settings s ON s.key='agent.photo.'||u.id
+      JOIN media_assets m ON m.object_key=json_extract(s.value_json,'$') AND m.owner_id=u.id
+      WHERE u.id=? AND u.role='agent' AND m.mime_type='image/jpeg' AND m.size_bytes<1000000
+        AND (u.status='active' OR ?=1 OR u.id=?)`).bind(agentPhoto[1],Number(session?.role==='admin'),session?.id||'').first<{objectKey:string}>();
+    if (!asset) return error('تصویر یافت نشد.',404);
+    const photo = await env.MEDIA_BUCKET.get(asset.objectKey);
+    if (!photo) return error('تصویر یافت نشد.',404);
+    return new Response(photo.body,{headers:{'Content-Type':'image/jpeg','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
   }
 
   if (pathname.startsWith('/api/v1/media/file/') && request.method === 'GET') {
@@ -2069,6 +2131,8 @@ async function recordAudit(
   requestId: string,
 ): Promise<void> {
   const url = new URL(request.url);
+  // Presence heartbeats are not business mutations and should not flood the audit log.
+  if (url.pathname === '/api/admin/chat/sync') return;
   if (
     !['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method) ||
     (!url.pathname.includes('/admin/') && !url.pathname.includes('/consultant/') &&

@@ -7,20 +7,21 @@ import {
   Pause,
   Play,
 } from 'lucide-react';
-import { BLOG_ARTICLES } from '../data/blogArticles';
+import { useBlogArticles } from '../utils/useBlogArticles';
 
 interface BlogCarouselProps {
   onNavigate: (path: string) => void;
 }
 
 export function BlogCarousel({ onNavigate }: BlogCarouselProps) {
+  const {articles,loading,error} = useBlogArticles();
   const trackRef = useRef<HTMLDivElement | null>(null);
   const [isHovered, setIsHovered] = useState(false);
   const [isUserPaused, setIsUserPaused] = useState(false);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
 
   // Duplicate list so seamless infinite slow scroll wraps smoothly
-  const slides = [...BLOG_ARTICLES, ...BLOG_ARTICLES];
+  const slides = [...articles, ...articles];
 
   useEffect(() => {
     const container = trackRef.current;
@@ -56,7 +57,7 @@ export function BlogCarousel({ onNavigate }: BlogCarouselProps) {
 
     rafId = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(rafId);
-  }, [isHovered, isUserPaused]);
+  }, [isHovered, isUserPaused, articles.length]);
 
   const handleStep = (direction: 'prev' | 'next') => {
     const container = trackRef.current;
@@ -72,6 +73,7 @@ export function BlogCarousel({ onNavigate }: BlogCarouselProps) {
     });
   };
 
+  if (loading || error || !articles.length) return null;
   return (
     <section className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-200 pb-4">
@@ -120,7 +122,7 @@ export function BlogCarousel({ onNavigate }: BlogCarouselProps) {
             onClick={() => onNavigate('/blog')}
             className="inline-flex items-center gap-1.5 mr-2 text-xs sm:text-sm font-semibold text-[#007E7A] hover:underline whitespace-nowrap cursor-pointer"
           >
-            مشاهده همه ۲۰ مقاله
+            مشاهده همه مطالب
             <ArrowLeft className="w-4 h-4 text-[#D9A441]" />
           </button>
         </div>

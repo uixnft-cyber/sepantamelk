@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Download, Monitor, Smartphone, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 
@@ -49,12 +50,12 @@ export function PWAInstallButton({
         <span>{label}</span>
       </button>
 
-      {showGuide && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md p-6 space-y-5">
+      {showGuide && createPortal(
+        <div className="fixed inset-0 z-[100] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div role="dialog" aria-modal="true" aria-label="راهنمای نصب اپلیکیشن" dir="rtl" className="install-guide bg-white border border-slate-200 rounded-2xl w-full max-w-md p-5 sm:p-6 space-y-5 max-h-[calc(100dvh-2rem)] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-base font-extrabold text-[#454545]">
-                نصب نسخه اپلیکیشن املاک سپنتا
+                نصب نسخه اپلیکیشن دپارتمان املاک سپنتا
               </h3>
               <button
                 type="button"
@@ -66,7 +67,7 @@ export function PWAInstallButton({
               </button>
             </div>
 
-            <div className="space-y-4 text-xs text-[#454545]/85 leading-relaxed">
+            <div className="space-y-4 text-sm leading-7">
               {isIOS ? (
                 <div className="bg-[#F5F6F6] border border-slate-200 rounded-xl p-4 space-y-2">
                   <div className="flex items-center gap-2 font-bold text-[#454545]">
@@ -75,7 +76,7 @@ export function PWAInstallButton({
                   </div>
                   <p>۱. در نوار پایین مرورگر Safari روی دکمه اشتراک‌گذاری (Share) بزنید.</p>
                   <p>۲. گزینه «Add to Home Screen» (افزودن به صفحه اصلی) را انتخاب کنید.</p>
-                  <p>۳. روی «Add» بزنید تا آیکون املاک سپنتا روی گوشی نصب شود.</p>
+                  <p>۳. روی «Add» بزنید تا آیکون دپارتمان املاک سپنتا روی گوشی نصب شود.</p>
                 </div>
               ) : (
                 <>
@@ -85,7 +86,7 @@ export function PWAInstallButton({
                       <span>نصب روی ویندوز و دسکتاپ (Chrome / Edge)</span>
                     </div>
                     <p>
-                      در نوار آدرس بالای مرورگر (سمت راست) روی آیکون نصب (Install / کامپیوتر کوچک) کلیک کنید یا از منوی سه‌نقطه مرورگر گزینه «Install املاک سپنتا» (یا Apps → Install this site as an app) را انتخاب نمایید.
+                      در نوار آدرس بالای مرورگر (سمت راست) روی آیکون نصب (Install / کامپیوتر کوچک) کلیک کنید یا از منوی سه‌نقطه مرورگر گزینه «Install دپارتمان املاک سپنتا» (یا Apps → Install this site as an app) را انتخاب نمایید.
                     </p>
                   </div>
 
@@ -102,8 +103,8 @@ export function PWAInstallButton({
               )}
 
               {isDesktopWindowsOrMac && (
-                <p className="text-[11px] text-[#007E7A] font-medium">
-                  پس از نصب روی ویندوز، میانبر املاک سپنتا مستقیماً در دسکتاپ و منوی Start در دسترس خواهد بود.
+                <p className="text-sm text-[#007E7A] font-medium">
+                  پس از نصب روی ویندوز، میانبر دپارتمان املاک سپنتا مستقیماً در دسکتاپ و منوی Start در دسترس خواهد بود.
                 </p>
               )}
             </div>
@@ -116,7 +117,7 @@ export function PWAInstallButton({
               متوجه شدم
             </button>
           </div>
-        </div>
+        </div>, document.body
       )}
     </>
   );

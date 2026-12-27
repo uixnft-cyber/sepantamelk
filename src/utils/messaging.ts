@@ -21,7 +21,7 @@ export function buildPropertyShareMessage(
       : `قیمت: ${formatToman(property.price)}`;
 
   const lines = [
-    'سلام، درخواست مشاوره / بازدید از سایت املاک سپنتا:',
+    'سلام، درخواست مشاوره / بازدید از سایت دپارتمان املاک سپنتا:',
     `کد ملک: ${property.code}`,
     `عنوان: ${property.title}`,
     `بخش: ${CATEGORY_LABELS[property.category]} (${property.propertyType})`,
@@ -48,7 +48,7 @@ export function buildGeneralInquiryMessage(
   customerPhone?: string,
   customerNote?: string,
 ): string {
-  const lines = ['سلام، درخواست مشاوره از سایت املاک سپنتا:'];
+  const lines = ['سلام، درخواست مشاوره از سایت دپارتمان املاک سپنتا:'];
   if (customerName?.trim()) lines.push(`نام: ${customerName.trim()}`);
   if (customerPhone?.trim()) lines.push(`تلفن: ${customerPhone.trim()}`);
   if (customerNote?.trim()) lines.push(`درخواست: ${customerNote.trim()}`);
@@ -81,4 +81,8 @@ export async function copyMessageSilently(text: string): Promise<boolean> {
     // ignore clipboard fallback failure
   }
   return false;
+}
+
+export function getTelegramUrl(phone: string): string {
+  return `https://t.me/+${toInternationalIranPhone(phone)}`;
 }

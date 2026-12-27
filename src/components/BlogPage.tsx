@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -9,11 +9,11 @@ import {
   Search,
 } from 'lucide-react';
 import {
-  BLOG_ARTICLES,
   BLOG_CATEGORIES,
   type BlogArticle,
   type BlogCategory,
 } from '../data/blogArticles';
+import { useBlogArticles } from '../utils/useBlogArticles';
 import { formatNumberFa } from '../utils/format';
 
 interface BlogPageProps {
@@ -22,18 +22,19 @@ interface BlogPageProps {
 }
 
 export function BlogPage({ selectedSlug, onNavigate }: BlogPageProps) {
+  const {articles,loading,error} = useBlogArticles();
   const [activeCategory, setActiveCategory] = useState<BlogCategory | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
 
   const selectedArticle: BlogArticle | undefined = useMemo(() => {
     if (!selectedSlug) return undefined;
-    return BLOG_ARTICLES.find((item) => item.slug === selectedSlug);
-  }, [selectedSlug]);
+    return articles.find((item) => item.slug === selectedSlug);
+  }, [selectedSlug, articles]);
 
   const filteredArticles = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return BLOG_ARTICLES.filter((article) => {
+    return articles.filter((article) => {
       if (activeCategory !== 'all' && article.category !== activeCategory) {
         return false;
       }
@@ -45,19 +46,30 @@ export function BlogPage({ selectedSlug, onNavigate }: BlogPageProps) {
         article.category.toLowerCase().includes(q)
       );
     });
-  }, [activeCategory, searchQuery]);
+  }, [activeCategory, searchQuery, articles]);
 
   const relatedArticles = useMemo(() => {
     if (!selectedArticle) return [];
-    const sameCat = BLOG_ARTICLES.filter(
+    const sameCat = articles.filter(
       (item) => item.id !== selectedArticle.id && item.category === selectedArticle.category,
     );
-    const others = BLOG_ARTICLES.filter(
+    const others = articles.filter(
       (item) => item.id !== selectedArticle.id && item.category !== selectedArticle.category,
     );
     return [...sameCat, ...others].slice(0, 3);
-  }, [selectedArticle]);
+  }, [selectedArticle, articles]);
 
+  useEffect(() => {
+    if (!selectedArticle) return;
+    const previous = document.title;
+    const article = selectedArticle as BlogArticle & {seoTitle?:string;seoDescription?:string};
+    document.title = article.seoTitle || article.title;
+    const meta = document.querySelector('meta[name="description"]');
+    const old = meta?.getAttribute('content');
+    meta?.setAttribute('content',article.seoDescription || article.summary);
+    return () => {document.title=previous; if(old!=null)meta?.setAttribute('content',old);};
+  }, [selectedArticle]);
+  if (loading || error) return <p className="p-12 text-center" role="status">{loading?'در حال دریافت مطالب…':'دریافت مطالب ناموفق بود. صفحه را تازه کنید.'}</p>;
   // Article Detail View (/blog/:slug)
   if (selectedSlug) {
     if (!selectedArticle) {
@@ -65,7 +77,7 @@ export function BlogPage({ selectedSlug, onNavigate }: BlogPageProps) {
         <div className="max-w-[900px] mx-auto px-4 py-16 text-center space-y-4">
           <h1 className="text-2xl font-extrabold text-[#454545]">مطلب مورد نظر یافت نشد</h1>
           <p className="text-sm text-[#454545]/75">
-            ممکن است نشانی مقاله تغییر کرده باشد. تمامی ۲۰ راهنمای حقوقی و معاملاتی در بخش بیشتر بدانید قابل مشاهده است.
+            ممکن است نشانی مقاله تغییر کرده باشد. مطالب منتشرشده در بخش بیشتر بدانید قابل مشاهده است.
           </p>
           <button
             type="button"
@@ -153,7 +165,7 @@ export function BlogPage({ selectedSlug, onNavigate }: BlogPageProps) {
         </div>
 
         {/* Legal Basis Box */}
-        <div className="bg-[#F5F6F6] border-r-4 border-[#009F9B] border-y border-l border-slate-200 rounded-xl p-5 flex items-start gap-3">
+        {selectedArticle.legalBasis && <div className="bg-[#F5F6F6] border-r-4 border-[#009F9B] border-y border-l border-slate-200 rounded-xl p-5 flex items-start gap-3">
           <Scale className="w-5 h-5 text-[#D9A441] shrink-0 mt-0.5" />
           <div className="space-y-1">
             <span className="block text-xs font-bold text-[#007E7A]">
@@ -163,6 +175,7 @@ export function BlogPage({ selectedSlug, onNavigate }: BlogPageProps) {
           </div>
         </div>
 
+        }
         {/* Article Sections */}
         <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 space-y-7">
           {selectedArticle.sections.map((section, idx) => (
@@ -202,7 +215,7 @@ export function BlogPage({ selectedSlug, onNavigate }: BlogPageProps) {
               نیاز به مشاوره تخصصی یا بررسی مدارک ملک دارید؟
             </h3>
             <p className="text-xs text-[#454545]/75">
-              کارشناسان حقوقی و معاملاتی املاک سپنتا پیش از هرگونه پرداخت وجه یا امضای مبایعه‌نامه همراه شما هستند.
+              کارشناسان حقوقی و معاملاتی دپارتمان املاک سپنتا پیش از هرگونه پرداخت وجه یا امضای مبایعه‌نامه همراه شما هستند.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -287,11 +300,11 @@ export function BlogPage({ selectedSlug, onNavigate }: BlogPageProps) {
               وبلاگ تخصصی املاک و قوانین ثبتی سپنتا
             </h1>
             <p className="text-sm text-[#454545]/75 max-w-3xl leading-relaxed">
-              مجموعه ۲۰ مقاله کاربردی درباره قانون الزام به ثبت رسمی معاملات، سامانه کاتب و خودنویس، قواعد رهن و اجاره، انتقال سند، پیش‌فروش، مشارکت در ساخت، مالیات و تعهدات قانونی طرفین معامله.
+              مجموعه مقالات کاربردی درباره قانون الزام به ثبت رسمی معاملات، سامانه کاتب و خودنویس، قواعد رهن و اجاره، انتقال سند، پیش‌فروش، مشارکت در ساخت، مالیات و تعهدات قانونی طرفین معامله.
             </p>
           </div>
           <span className="text-xs font-semibold text-[#007E7A] tabular-nums shrink-0">
-            {formatNumberFa(filteredArticles.length)} از {formatNumberFa(BLOG_ARTICLES.length)} مقاله
+            {formatNumberFa(filteredArticles.length)} از {formatNumberFa(articles.length)} مقاله
           </span>
         </div>
       </div>
@@ -308,10 +321,10 @@ export function BlogPage({ selectedSlug, onNavigate }: BlogPageProps) {
                 : 'bg-white text-[#454545] border-slate-200 hover:border-[#009F9B]'
             }`}
           >
-            همه مطالب ({formatNumberFa(BLOG_ARTICLES.length)})
+            همه مطالب ({formatNumberFa(articles.length)})
           </button>
           {BLOG_CATEGORIES.map((cat) => {
-            const count = BLOG_ARTICLES.filter((a) => a.category === cat).length;
+            const count = articles.filter((a) => a.category === cat).length;
             const active = activeCategory === cat;
             return (
               <button
@@ -356,7 +369,7 @@ export function BlogPage({ selectedSlug, onNavigate }: BlogPageProps) {
             }}
             className="px-4 py-2 text-xs font-semibold text-[#007E7A] bg-white border border-slate-200 rounded-lg hover:border-[#009F9B] cursor-pointer"
           >
-            نمایش همه ۲۰ مقاله
+            نمایش همه مطالب
           </button>
         </div>
       ) : (

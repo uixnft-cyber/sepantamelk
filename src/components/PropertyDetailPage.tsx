@@ -19,6 +19,7 @@ import {
   copyMessageSilently,
   getBaleUrl,
   getRubikaUrl,
+  getTelegramUrl,
   getWhatsAppUrl,
 } from '../utils/messaging';
 import { isValidCoordinatePair, sanitizeSafeMapUrl } from '../utils/maps';
@@ -90,7 +91,7 @@ export function PropertyDetailPage({
       setSubmitted(true);
       onNotify(
         `درخواست بازدید ملک ${property.code} ثبت شد`,
-        'درخواست شما با کد ملک در املاک سپنتا ثبت گردید. همچنین می‌توانید پیام خود را در واتساپ، بله یا روبیکا ارسال کنید.',
+        'درخواست شما با کد ملک در دپارتمان املاک سپنتا ثبت گردید. همچنین می‌توانید پیام خود را در واتساپ، تلگرام، بله یا روبیکا ارسال کنید.',
       );
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'خطا در ثبت درخواست');
@@ -99,7 +100,7 @@ export function PropertyDetailPage({
     }
   };
 
-  const handleMessengerAction = async (messenger: 'whatsapp' | 'bale' | 'rubika') => {
+  const handleMessengerAction = async (messenger: 'whatsapp' | 'bale' | 'rubika' | 'telegram') => {
     if (!property) return;
     const text = buildPropertyShareMessage(property, visitorName, visitorPhone, message);
     const targetPhone = property.consultantPhone || '09134605450';
@@ -113,14 +114,14 @@ export function PropertyDetailPage({
       return;
     }
 
-    const copied = await copyMessageSilently(text);
-    const url = messenger === 'bale' ? getBaleUrl(targetPhone) : getRubikaUrl(targetPhone);
+    const url = messenger === 'telegram' ? getTelegramUrl(targetPhone) : messenger === 'bale' ? getBaleUrl(targetPhone) : getRubikaUrl(targetPhone);
     window.open(url, '_blank', 'noopener,noreferrer');
-    const appName = messenger === 'bale' ? 'بله' : 'روبیکا';
+    const copied = await copyMessageSilently(text);
+    const appName = messenger === 'telegram' ? 'تلگرام' : messenger === 'bale' ? 'بله' : 'روبیکا';
     onNotify(
       `ارسال در پیام‌رسان ${appName} (کد ملک: ${property.code})`,
       copied
-        ? `مشخصات کامل ملک و کد ${property.code} کپی شد؛ در صفحه ${appName} پیام را Paste و ارسال کنید تا مشاور فایل را بشناسد.`
+        ? `مشخصات کامل ملک و کد ${property.code} کپی شد؛ در صفحه ${appName} پیام را جای‌گذاری و ارسال کنید تا مشاور فایل را بشناسد.`
         : `صفحه ${appName} باز شد. لطفاً کد ملک ${property.code} را در پیام خود ذکر کنید.`,
     );
   };
@@ -470,7 +471,7 @@ export function PropertyDetailPage({
             <div className="flex items-center justify-between gap-3 py-1">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-full bg-white border border-[#D9A441]/60 flex items-center justify-center text-[#D9A441]">
-                  <User className="w-5 h-5" />
+                  {property.consultantPhoto ? <img src={property.consultantPhoto} alt={property.consultantName} className="w-full h-full rounded-full object-cover"/> : <User className="w-5 h-5" />}
                 </div>
                 <div>
                   <span className="block text-xs text-[#454545]/60">مشاور مسئول فایل</span>
@@ -495,7 +496,7 @@ export function PropertyDetailPage({
               <p className="text-[11px] text-[#454545]/70 leading-relaxed">
                 با انتخاب هر پیام‌رسان، اطلاعات این ملک به همراه کد {property.code} برای مشاور ارسال می‌شود.
               </p>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => handleMessengerAction('whatsapp')}
@@ -519,6 +520,9 @@ export function PropertyDetailPage({
                 >
                   <Send className="w-3.5 h-3.5 text-[#009F9B]" />
                   روبیکا
+                </button>
+                <button type="button" onClick={() => handleMessengerAction('telegram')} className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-[#176A9C] rounded-lg hover:bg-[#12577F] cursor-pointer">
+                  <Send className="w-3.5 h-3.5" /> تلگرام
                 </button>
               </div>
             </div>

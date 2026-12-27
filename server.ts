@@ -1642,24 +1642,6 @@ async function startServer() {
     res.json({ auditLogs: (db.auditLogs || []).slice(0, 500) });
   });
 
-  app.get('/api/v1/admin/secrets/metadata', requireAdmin, (_req, res) => {
-    const secretMetadata = [
-      { name: 'SESSION_SECRET', purpose: 'Signing host-isolated sessions' },
-      { name: 'ADMIN_PASSCODE', purpose: 'Administrator authentication' },
-      { name: 'CF_API_TOKEN', purpose: 'Legacy server-side D1 integration' },
-      { name: 'R2_ACCESS_KEY_ID', purpose: 'Legacy server-side R2 integration' },
-      { name: 'R2_SECRET_ACCESS_KEY', purpose: 'Legacy server-side R2 integration' },
-    ].map(({ name, purpose }) => ({
-      name,
-      purpose,
-      configured: Boolean((process.env[name] || '').trim()),
-    }));
-    res.json({
-      secrets: secretMetadata,
-      management: 'Configure and rotate secrets through Cloudflare Workers Secrets.',
-    });
-  });
-
   app.post('/api/admin/properties', requireAdmin, (req, res) => {
     const db = readDb();
     const title = sanitizeString(req.body?.title, 140);

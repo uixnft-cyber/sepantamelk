@@ -191,6 +191,10 @@ export function PropertyCard({ property, onSelect }: PropertyCardProps) {
         </div>
       </div>
 
+      <div className="px-5 pb-3 flex items-center gap-2 text-xs">
+        {property.consultantPhoto && <img src={property.consultantPhoto} alt="" className="w-8 h-8 rounded-full object-cover"/>}
+        <span>{property.consultantName}</span><span dir="ltr" className="mr-auto">{property.consultantPhone}</span>
+      </div>
       {/* Price Footer */}
       <div className="px-5 py-3.5 bg-white border-t border-slate-200/80 flex items-center justify-between gap-3">
         {property.category === 'rent' ? (

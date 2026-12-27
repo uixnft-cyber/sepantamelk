@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { SmartAssistant } from './components/SmartAssistant';
 import { AboutPage } from './components/AboutPage';
 import { AdminPortal } from './components/AdminPortal';
 import { AgentAccountActions } from './components/AgentAccountActions';
@@ -293,6 +294,7 @@ export default function App() {
       '/sale': 'sale',
       '/rent': 'rent',
       '/land': 'land',
+      '/partnership': 'land',
       '/other': 'other',
     };
 
@@ -355,6 +357,7 @@ export default function App() {
       {!adminHost && !agentHost && (
         <>
           <Footer onNavigate={navigate} officePhone={officePhone} />
+          {currentPath !== '/admin' && currentPath !== '/consultant' && <SmartAssistant properties={properties} officePhone={officePhone} onNavigate={navigate} />}
           <AppBottomNav
             currentPath={currentPath}
             authUser={authUser}

@@ -90,13 +90,13 @@ export function CategoryPage({
               onClick={() => onNavigate('/')}
               className="hover:text-[#007E7A] cursor-pointer"
             >
-              املاک سپنتا
+              دپارتمان املاک سپنتا
             </button>
             <span aria-hidden="true">/</span>
             <span className="text-[#007E7A] font-semibold">بخش {CATEGORY_LABELS[category]}</span>
           </div>
           <h1 className="text-3xl font-extrabold text-[#454545]">
-            فایل‌های {CATEGORY_LABELS[category]} املاک سپنتا
+            فایل‌های {CATEGORY_LABELS[category]} دپارتمان املاک سپنتا
           </h1>
           <p className="text-sm text-[#454545]/75 max-w-2xl">{CATEGORY_DESCRIPTIONS[category]}</p>
         </div>
@@ -107,6 +107,16 @@ export function CategoryPage({
         </div>
       </div>
 
+      {category === 'land' && (
+        <section className="grid overflow-hidden rounded-2xl border border-slate-200 bg-[#F5F6F6] md:grid-cols-2">
+          <img src="/src/assets/images/hero_sepanta_architecture_1797409349009.jpg" alt="نمونه معماری ساختمانی" className="h-56 w-full object-cover md:h-full" />
+          <div className="space-y-4 p-6 sm:p-8">
+            <h2 className="text-xl font-semibold">مشارکت در ساخت و توسعه املاک</h2>
+            <p className="text-sm leading-8">برای معرفی زمین، بررسی فرصت مشارکت با سازندگان و هماهنگی مشاوره تخصصی پروژه‌های ساختمانی با دپارتمان املاک سپنتا در ارتباط باشید.</p>
+            <button type="button" onClick={() => onNavigate('/contact')} className="rounded-lg bg-[#007E7A] px-5 py-3 font-medium text-white">درخواست مشاوره مشارکت</button>
+          </div>
+        </section>
+      )}
       {/* Category Switcher Tabs + Filter Bar */}
       <div className="bg-[#F5F6F6] border border-slate-200 rounded-xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -172,7 +182,7 @@ export function CategoryPage({
         <div className="bg-[#F5F6F6] border border-slate-200 rounded-xl p-12 text-center space-y-3">
           <h2 className="text-lg font-bold text-[#454545]">فایلی با این مشخصات یافت نشد</h2>
           <p className="text-sm text-[#454545]/70">
-            می‌توانید فیلترها را بازنشانی کنید یا در بخش‌های دیگر املاک سپنتا جستجو نمایید.
+            می‌توانید فیلترها را بازنشانی کنید یا در بخش‌های دیگر دپارتمان املاک سپنتا جستجو نمایید.
           </p>
           <button
             type="button"

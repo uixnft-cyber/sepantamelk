@@ -1,3 +1,4 @@
+import { AdminChatPanel, ChatNotificationButton, useAdminChat } from './AdminChatPanel';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   CheckCircle2,
@@ -29,6 +30,7 @@ import { AdminInfraPanel } from './AdminInfraPanel';
 import { PropertyFormModal } from './PropertyFormModal';
 import { PWAInstallButton } from './PWAInstallButton';
 import { TurnstileChallenge } from './TurnstileChallenge';
+import { NewsManagementPanel } from './NewsManagementPanel';
 import { WebsiteContentPanel } from './WebsiteContentPanel';
 
 interface AdminPortalProps {
@@ -41,7 +43,7 @@ interface AdminPortalProps {
   onPublicDataChanged: () => void;
 }
 
-type AdminTab = 'properties' | 'approvals' | 'consultants' | 'inquiries' | 'content' | 'infra';
+type AdminTab = 'properties' | 'approvals' | 'consultants' | 'inquiries' | 'content' | 'news' | 'infra' | 'chat';
 
 interface ApprovalRequest {
   id: string;
@@ -71,7 +73,7 @@ export function AdminPortal({
   const [adminFullName, setAdminFullName] = useState('');
   const [adminEmail, setAdminEmail] = useState('');
   const [adminUsername, setAdminUsername] = useState('');
-  const [adminIdentifier, setAdminIdentifier] = useState('');
+  const [adminIdentifier, setAdminIdentifier] = useState(() => { try { return localStorage.getItem('sepanta-admin-username') || ''; } catch { return ''; } });
   const [adminTotpSecret, setAdminTotpSecret] = useState('');
   const [adminTotpCode, setAdminTotpCode] = useState('');
   const [loginTotpCode, setLoginTotpCode] = useState('');
@@ -86,6 +88,7 @@ export function AdminPortal({
   // Dashboard data
   const [activeTab, setActiveTab] = useState<AdminTab>('properties');
   const [properties, setProperties] = useState<PropertyItem[]>([]);
+  const [editingAgent,setEditingAgent] = useState<ConsultantPublic|null>(null);
   const [consultants, setConsultants] = useState<ConsultantPublic[]>([]);
   const [inquiries, setInquiries] = useState<InquiryItem[]>([]);
   const [approvals, setApprovals] = useState<ApprovalRequest[]>([]);
@@ -109,6 +112,7 @@ export function AdminPortal({
   const [feedbackBanner, setFeedbackBanner] = useState('');
 
   const isAdmin = authUser?.role === 'admin' && Boolean(token);
+  const chat = useAdminChat(isAdmin);
   const setBootstrapChallenge = useCallback((value: string) => setBootstrapTurnstileToken(value), []);
   const setLoginChallenge = useCallback((value: string) => setLoginTurnstileToken(value), []);
 
@@ -204,18 +208,24 @@ export function AdminPortal({
 
   const handleLogin = async (e: FormEvent) => {
     e.preventDefault();
+    const fields = new FormData(e.currentTarget as HTMLFormElement);
+    const loginName = String(fields.get('username') || '');
+    const loginSecret = String(fields.get('password') || '');
     setAuthError('');
     setAuthLoading(true);
     try {
       const res = await apiFetch<{ user: AuthUser }>('/api/auth/admin/login', {
         method: 'POST',
         body: JSON.stringify({
-          identifier: adminIdentifier,
-          password,
+          identifier: loginName,
+          password: loginSecret,
           totpCode: loginTotpCode,
           turnstileToken: loginTurnstileToken,
         }),
       });
+      try { localStorage.setItem('sepanta-admin-username', loginName); } catch {}
+      setAdminIdentifier(loginName);
+      setPassword('');
       onAuthSuccess(res.user, 'cookie-session');
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'خطا در ورود مدیر کل');
@@ -337,7 +347,7 @@ export function AdminPortal({
         },
         token,
       );
-      setConsultants((prev) => prev.map((item) => (item.id === c.id ? { ...item, ...res.consultant } : item)));
+      setConsultants((prev) => prev.map((item) => (item.id === c.id ? {...item,...res.consultant} : item)));
       setFeedbackBanner(
         nextStatus === 'active'
           ? `دسترسی مشاور ${c.fullName} فعال شد.`
@@ -437,7 +447,7 @@ export function AdminPortal({
             </h1>
             <p className="text-xs text-[#454545]/75 leading-relaxed">
               {needsSetup
-                ? 'برای راه‌اندازی پنل مدیریت املاک سپنتا، رمز عبور اختصاصی مدیر کل را تعیین نمایید.'
+                ? 'برای راه‌اندازی پنل مدیریت دپارتمان املاک سپنتا، رمز عبور اختصاصی مدیر کل را تعیین نمایید.'
                 : 'برای کنترل فایل‌های مشاوران و تایید انتشار آگهی‌ها وارد شوید.'}
             </p>
           </div>
@@ -581,7 +591,7 @@ export function AdminPortal({
                   type="text"
                   required
                   autoComplete="username"
-                  value={adminIdentifier}
+                  name="username" value={adminIdentifier}
                   onChange={(e) => setAdminIdentifier(e.target.value)}
                   placeholder="نام کاربری یا ایمیل"
                   className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#009F9B]"
@@ -594,7 +604,7 @@ export function AdminPortal({
                 <input
                   type="password"
                   required
-                  autoComplete="current-password"
+                  name="password" autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="رمز عبور مدیریت را وارد کنید"
@@ -651,7 +661,7 @@ export function AdminPortal({
           </div>
           <div>
             <h1 className="text-xl font-extrabold text-[#454545]">
-              پنل مدیریت کل املاک سپنتا
+              پنل مدیریت کل دپارتمان املاک سپنتا
             </h1>
             <p className="text-xs text-[#454545]/70">
               کنترل فایل‌های ارسالی مشاوران، تایید انتشار در بخش‌های سایت و مدیریت دسترسی‌ها
@@ -660,6 +670,7 @@ export function AdminPortal({
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
+          <ChatNotificationButton chat={chat} onOpen={() => setActiveTab("chat")} />
           <PWAInstallButton label="نصب اپلیکیشن مدیریت (ویندوز و گوشی)" variant="compact" />
           <button
             type="button"
@@ -774,6 +785,8 @@ export function AdminPortal({
         >
           درخواست‌های بازدید و مشاوره ({formatNumberFa(inquiries.length)})
         </button>
+        <button type="button" onClick={() => setActiveTab('chat')} className={`px-4 py-2 text-xs font-semibold rounded-lg ${activeTab==='chat'?'bg-[#009F9B] text-white':'bg-[#F5F6F6]'}`}>گفتگوها و سوالات متداول ({formatNumberFa(chat.sync.unread)})</button>
+        <button type="button" onClick={() => setActiveTab('news')} className={`px-4 py-2 text-xs font-semibold rounded-lg ${activeTab==='news'?'bg-[#009F9B] text-white':'bg-[#F5F6F6]'}`}>اخبار و وبلاگ</button>
         <button
           type="button"
           onClick={() => setActiveTab('content')}
@@ -836,7 +849,7 @@ export function AdminPortal({
                 <option value="all">همه بخش‌ها</option>
                 <option value="sale">فروش</option>
                 <option value="rent">اجاره</option>
-                <option value="land">زمین</option>
+                <option value="land">مشارکت و ساخت</option>
                 <option value="other">تجاری و سایر</option>
               </select>
 
@@ -1057,7 +1070,17 @@ export function AdminPortal({
 
       {/* TAB 2: CONSULTANTS MANAGEMENT */}
       {activeTab === 'consultants' && (
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+        <><div className="bg-white rounded-xl border p-4 space-y-2">
+          <h2 className="font-bold">مدیریت کاربران مشاور</h2>
+          {editingAgent && <form className="grid sm:grid-cols-2 gap-3" onSubmit={async e=>{e.preventDefault();try{await apiFetch('/api/admin/users/'+editingAgent.id+'/profile',{method:'PUT',body:JSON.stringify(editingAgent)},token);setConsultants(old=>old.map(c=>c.id===editingAgent.id?editingAgent:c));setEditingAgent(null);setFeedbackBanner('پروفایل ذخیره شد.')}catch(e){setFeedbackBanner(e instanceof Error?e.message:'خطا در ذخیره')}}}>
+            {([['fullName','نام'],['email','ایمیل'],['username','نام کاربری'],['phone','تلفن'],['specialty','تخصص'],['licenseCode','کد عضویت']] as const).map(([key,label])=><label key={key} className="text-xs">{label}<input className="w-full border p-2 rounded-lg" value={editingAgent[key]||''} onChange={e=>setEditingAgent({...editingAgent,[key]:e.target.value})}/></label>)}
+            <button className="bg-[#009F9B] text-white rounded-lg p-2">ذخیره پروفایل</button><button type="button" className="border rounded-lg p-2" onClick={()=>setEditingAgent(null)}>انصراف</button>
+          </form>}
+          {editingAgent && <section className="space-y-2 border-t pt-3">
+            <h3 className="font-bold">فایل‌های {editingAgent.fullName} ({formatNumberFa(properties.filter(p=>p.consultantId===editingAgent.id).length)})</h3>
+            {properties.filter(p=>p.consultantId===editingAgent.id).map(p=><div key={p.id} className="flex flex-wrap items-center gap-3 border rounded-lg p-3 text-sm"><span>{p.title} · {p.code}</span><span>{p.status==='approved'?'منتشر شده':p.status==='pending'?'در انتظار تایید':'پنهان'}</span><button onClick={()=>setModalState({open:true,mode:'edit',property:p})} className="border rounded p-2">ویرایش</button><button onClick={()=>handlePropertyStatus(p.id,p.status==='approved'?'rejected':'approved','تغییر وضعیت توسط مدیر')} className="border rounded p-2">{p.status==='approved'?'پنهان کردن':'انتشار'}</button><button onClick={()=>{if(window.confirm('این فایل حذف شود؟'))void handleDeleteProperty(p.id);}} className="text-red-700">حذف</button></div>)}
+          </section>}
+        </div><div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-right text-sm">
               <thead className="bg-[#F5F6F6] border-b border-slate-200 text-xs text-[#454545]/75">
@@ -1079,7 +1102,7 @@ export function AdminPortal({
                   return (
                     <tr key={c.id} className="hover:bg-[#F5F6F6]/60">
                       <td className="py-4 px-4">
-                        <p className="font-bold text-[#454545]">{c.fullName}</p>
+                        <button type="button" onClick={()=>setEditingAgent(c)} className="flex items-center gap-2 font-bold text-[#454545]">{c.photoUrl && <img src={c.photoUrl} alt="" className="w-10 h-10 rounded-full object-cover"/>}{c.fullName}</button>
                         <span className="text-xs font-mono text-[#454545]/60">{c.licenseCode}</span>
                       </td>
                       <td className="py-4 px-4 text-xs tabular-nums">
@@ -1096,13 +1119,12 @@ export function AdminPortal({
                       <td className="py-4 px-4 text-xs font-semibold">
                         {c.status === 'active' ? (
                           <span className="text-[#007E7A]">فعال</span>
-                        ) : c.status === 'pending' ? (
-                          <span className="text-amber-700">در انتظار تایید</span>
                         ) : (
                           <span className="text-red-700">مسدود شده</span>
                         )}
                       </td>
                       <td className="py-4 px-4 text-left">
+                        <button type="button" className="border rounded-lg p-2 text-xs ml-1" onClick={()=>setEditingAgent(c)}>ویرایش پروفایل</button>
                         <button
                           type="button"
                           onClick={() => handleToggleConsultantStatus(c)}
@@ -1112,7 +1134,7 @@ export function AdminPortal({
                               : 'text-[#007E7A] border-[#009F9B]/30 bg-[#009F9B]/10 hover:bg-[#009F9B]/20'
                           }`}
                         >
-                          {c.status === 'active' ? 'مسدود کردن' : c.status === 'pending' ? 'تایید مشاور' : 'فعال‌سازی مجدد'}
+                          {c.status === 'active' ? 'مسدود کردن' : 'فعال‌سازی مجدد'}
                         </button>
                       </td>
                     </tr>
@@ -1121,7 +1143,7 @@ export function AdminPortal({
               </tbody>
             </table>
           </div>
-        </div>
+        </div></>
       )}
 
       {activeTab === 'approvals' && (
@@ -1239,7 +1261,9 @@ export function AdminPortal({
           onNotifyBanner={(msg) => setFeedbackBanner(msg)}
         />
       )}
+      {activeTab === 'chat' && <AdminChatPanel chat={chat} />}
       {activeTab === 'content' && <WebsiteContentPanel />}
+      {activeTab === 'news' && <NewsManagementPanel />}
 
       {/* Admin Direct Create / Edit Property Modal */}
       {modalState.open && token && (

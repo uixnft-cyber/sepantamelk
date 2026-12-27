@@ -192,3 +192,26 @@
     color: rgba(234, 239, 239, 0.45);
   }
 }
+
+/* Public-facing readability refinements */
+.sepanta-hero-heading {
+  font-family: "B Yekan", "Vazirmatn", system-ui, sans-serif;
+  font-weight: 500;
+  line-height: 1.55;
+  letter-spacing: normal;
+}
+.install-guide {
+  color: #263532;
+  background: #fff;
+}
+.install-guide p { color: #34433f; }
+html.dark .install-guide { color: #edf5f3; background: #141a1c; }
+html.dark .install-guide p { color: #dce7e5; }
+html.dark .sepanta-about .text-\[\#596461\],
+html.dark .about-preview-surface .text-\[\#596461\] { color: #cbd9d7; }
+html.dark .sepanta-about .text-\[\#263532\],
+html.dark .about-preview-surface .text-\[\#263532\] { color: #f0f6f5; }
+html.dark .sepanta-about .text-\[\#9A762F\],
+html.dark .about-preview-surface .text-\[\#9A762F\] { color: #e9c477; }
+html.dark .sepanta-about .text-\[\#1D5A50\] { color: #76ddd1; border-color: #76ddd1; }
+html.dark .about-preview-surface { background: #1b2225; }

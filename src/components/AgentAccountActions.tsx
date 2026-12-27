@@ -25,7 +25,7 @@ export function AgentAccountActions({ mode, onNavigate }: AgentAccountActionsPro
           method: 'POST',
           body: JSON.stringify({ token }),
         });
-        setMessage('ایمیل شما تایید شد. پس از تایید مدیر امکان ورود خواهید داشت.');
+        setMessage('ایمیل شما تایید شد. اکنون می‌توانید وارد شوید.');
       } else if (token) {
         await apiFetch('/api/auth/password-reset/confirm', {
           method: 'POST',

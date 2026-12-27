@@ -32,6 +32,7 @@ export interface PropertyItem {
   consultantId: string;
   consultantName: string;
   consultantPhone: string;
+  consultantPhoto?: string;
   status: PropertyStatus;
   featured: boolean;
   isNew?: boolean;
@@ -48,6 +49,7 @@ export interface ConsultantPublic {
   username?: string;
   specialty: string;
   licenseCode?: string;
+  photoUrl?: string;
   status: ConsultantStatus;
   createdAt: string;
 }
@@ -78,21 +80,21 @@ export interface AuthUser {
 export const CATEGORY_LABELS: Record<PropertyCategory, string> = {
   sale: 'فروش',
   rent: 'اجاره',
-  land: 'زمین',
+  land: 'مشارکت و ساخت',
   other: 'تجاری و سایر',
 };
 
 export const CATEGORY_DESCRIPTIONS: Record<PropertyCategory, string> = {
   sale: 'آپارتمان‌های نوساز، پنت‌هاوس‌ها و ویلاهای سنددار آماده انتقال',
   rent: 'واحدهای مسکونی و ویلایی برگزیده با شرایط رهن و اجاره شفاف',
-  land: 'قطعات زمین مسکونی، باغ‌ویلا، کلنگی و مشارکت در ساخت با استعلام ثبتی',
+  land: 'فرصت‌های مشارکت در ساخت، پروژه‌های ساختمانی و زمین‌های مناسب توسعه با بررسی تخصصی',
   other: 'املاک تجاری، اداری، مستغلات، سوله و پروژه‌های پیش‌فروش معتبر',
 };
 
 export const PROPERTY_TYPES_BY_CATEGORY: Record<PropertyCategory, string[]> = {
   sale: ['آپارتمان', 'پنت‌هاوس', 'ویلایی', 'دوبلکس', 'کلنگی'],
   rent: ['آپارتمان', 'ویلایی', 'پنت‌هاوس', 'سوئیت'],
-  land: ['زمین مسکونی', 'زمین تجاری', 'باغ و ویلا', 'زمین کلنگی و مشارکت'],
+  land: ['مشارکت در ساخت', 'پروژه ساختمانی', 'زمین مناسب مشارکت', 'زمین مسکونی', 'زمین تجاری', 'باغ و ویلا', 'زمین کلنگی و مشارکت'],
   other: ['دفتر کار و اداری', 'مغازه و تجاری', 'مستغلات یکجا', 'پیش‌فروش'],
 };
 

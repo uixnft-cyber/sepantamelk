@@ -39,7 +39,7 @@ export function ConsultantPortal({
   onPublicDataChanged,
 }: ConsultantPortalProps) {
   const [authTab, setAuthTab] = useState<'login' | 'register'>('login');
-  const [identifier, setIdentifier] = useState('');
+  const [identifier, setIdentifier] = useState(() => { try { return localStorage.getItem('sepanta-agent-username') || ''; } catch { return ''; } });
   const [loginPassword, setLoginPassword] = useState('');
 
   // Registration fields
@@ -110,13 +110,19 @@ export function ConsultantPortal({
 
   const handleLogin = async (e: FormEvent) => {
     e.preventDefault();
+    const fields = new FormData(e.currentTarget as HTMLFormElement);
+    const loginName = String(fields.get('username') || '');
+    const loginSecret = String(fields.get('password') || '');
     setAuthError('');
     setAuthLoading(true);
     try {
       const res = await apiFetch<{ user: AuthUser }>('/api/auth/consultant/login', {
         method: 'POST',
-        body: JSON.stringify({ identifier, password: loginPassword }),
+        body: JSON.stringify({ identifier: loginName, password: loginSecret }),
       });
+      try { localStorage.setItem('sepanta-agent-username', loginName); } catch {}
+      setIdentifier(loginName);
+      setLoginPassword('');
       onAuthSuccess(res.user, 'cookie-session');
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'خطا در ورود به پنل مشاور');
@@ -145,7 +151,7 @@ export function ConsultantPortal({
           }),
         },
       );
-      if (res.user) onAuthSuccess(res.user, 'cookie-session');
+      if (res.user) { try { localStorage.setItem('sepanta-agent-username', username); } catch {} setIdentifier(username); setLoginPassword(''); setRegPassword(''); setAuthTab('login'); onAuthSuccess(res.user, 'cookie-session'); }
       else setAuthError(res.message);
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'خطا در ثبت‌نام مشاور');
@@ -257,7 +263,7 @@ export function ConsultantPortal({
     return (
       <div className="max-w-[1040px] mx-auto px-4 sm:px-6 py-12 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         <div className="lg:col-span-5 space-y-5 pt-2">
-          <p className="text-xs font-semibold text-[#007E7A]">پورتال اختصاصی مشاوران املاک سپنتا</p>
+          <p className="text-xs font-semibold text-[#007E7A]">پورتال اختصاصی مشاوران دپارتمان املاک سپنتا</p>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-[#454545] leading-snug">
             ثبت‌نام، ورود و بارگذاری فایل‌های ملکی
           </h1>
@@ -318,7 +324,7 @@ export function ConsultantPortal({
                 <input
                   type="text"
                   required
-                  value={identifier}
+                  name="username" autoComplete="username" value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
                   placeholder="نام کاربری یا email@example.com"
                   className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#009F9B]"
@@ -330,7 +336,7 @@ export function ConsultantPortal({
                 <input
                   type="password"
                   required
-                  value={loginPassword}
+                  name="password" autoComplete="current-password" value={loginPassword}
                   onChange={(e) => setLoginPassword(e.target.value)}
                   placeholder="رمز عبور حساب خود را وارد کنید"
                   className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#009F9B]"
@@ -386,7 +392,7 @@ export function ConsultantPortal({
                     minLength={3}
                     maxLength={32}
                     pattern="[a-zA-Z0-9._-]{3,32}"
-                    value={username}
+                    name="username" autoComplete="username" value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     placeholder="۳ تا ۳۲ نویسه لاتین"
                     className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#009F9B]"
@@ -440,7 +446,7 @@ export function ConsultantPortal({
                   type="password"
                   required
                   minLength={12}
-                  value={regPassword}
+                  name="password" autoComplete="new-password" value={regPassword}
                   onChange={(e) => setRegPassword(e.target.value)}
                   placeholder="حداقل ۱۲ کاراکتر"
                   className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#009F9B]"
@@ -477,7 +483,7 @@ export function ConsultantPortal({
               کارتابل مشاور: {authUser?.name}
             </h1>
             <p className="text-xs text-[#454545]/70">
-              {authUser?.specialty || 'مشاور املاک سپنتا'} · {authUser?.phone}
+              {authUser?.specialty || 'مشاور دپارتمان املاک سپنتا'} · {authUser?.phone}
             </p>
           </div>
         </div>
@@ -616,7 +622,7 @@ export function ConsultantPortal({
         <div className="bg-[#F5F6F6] border border-slate-200 rounded-2xl p-12 text-center space-y-4">
           <h2 className="text-lg font-bold text-[#454545]">هنوز فایلی در این بخش ثبت نکرده‌اید</h2>
           <p className="text-sm text-[#454545]/70 max-w-md mx-auto">
-            روی دکمه «اضافه کردن فایل جدید» کلیک کنید تا اولین فایل فروش، اجاره، زمین یا تجاری خود را برای بررسی مدیر کل ثبت نمایید.
+            روی دکمه «اضافه کردن فایل جدید» کلیک کنید تا اولین فایل فروش، اجاره، مشارکت و ساخت یا تجاری خود را برای بررسی مدیر کل ثبت نمایید.
           </p>
           <button
             type="button"

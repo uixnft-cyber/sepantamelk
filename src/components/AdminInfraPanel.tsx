@@ -85,13 +85,6 @@ interface MediaAssetItem {
   createdAt: string;
 }
 
-interface SecretMetadata {
-  name: string;
-  purpose: string;
-  required: boolean;
-  configured: boolean;
-}
-
 interface AdminInfraPanelProps {
   token: string;
   onNotifyBanner: (msg: string) => void;
@@ -106,7 +99,6 @@ function formatBytesReadable(bytes: number): string {
 export function AdminInfraPanel({ token, onNotifyBanner }: AdminInfraPanelProps) {
   const [infra, setInfra] = useState<InfraStatusResponse | null>(null);
   const [assets, setAssets] = useState<MediaAssetItem[]>([]);
-  const [secrets, setSecrets] = useState<SecretMetadata[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [uploadingMedia, setUploadingMedia] = useState(false);
@@ -116,14 +108,12 @@ export function AdminInfraPanel({ token, onNotifyBanner }: AdminInfraPanelProps)
   const loadInfraAndMedia = useCallback(async () => {
     setLoading(true);
     try {
-      const [infraRes, mediaRes, secretRes] = await Promise.all([
+      const [infraRes, mediaRes] = await Promise.all([
         apiFetch<InfraStatusResponse>('/api/v1/admin/infra/status', {}, token),
         apiFetch<{ assets: MediaAssetItem[] }>('/api/v1/media', {}, token),
-        apiFetch<{ secrets: SecretMetadata[] }>('/api/v1/admin/secrets/metadata', {}, token),
       ]);
       setInfra(infraRes);
       setAssets(mediaRes.assets || []);
-      setSecrets(secretRes.secrets || []);
     } catch (err) {
       setActionMessage({
         type: 'err',
@@ -547,28 +537,6 @@ export function AdminInfraPanel({ token, onNotifyBanner }: AdminInfraPanelProps)
           </button>
         </div>
       </div>
-
-      <section className="rounded-xl border border-slate-200 bg-white p-5 space-y-3">
-        <div>
-          <h3 className="text-sm font-bold text-[#454545]">وضعیت فراداده Secretها</h3>
-          <p className="mt-1 text-xs text-[#454545]/70">
-            فقط وضعیت پیکربندی نمایش داده می‌شود؛ مقدار هیچ Secretی در داشبورد خوانده یا نمایش داده نمی‌شود.
-          </p>
-        </div>
-        <div className="grid gap-2 sm:grid-cols-2">
-          {secrets.map((secret) => (
-            <div key={secret.name} className="rounded-lg bg-[#F5F6F6] px-3 py-2 text-xs">
-              <div className="flex items-center justify-between gap-3">
-                <span className="font-mono font-semibold">{secret.name}</span>
-                <span className={secret.configured ? 'text-[#007E7A]' : secret.required ? 'text-red-600' : 'text-slate-500'}>
-                  {secret.configured ? 'پیکربندی‌شده' : secret.required ? 'موردنیاز' : 'اختیاری'}
-                </span>
-              </div>
-              <p className="mt-1 text-[#454545]/70">{secret.purpose}</p>
-            </div>
-          ))}
-        </div>
-      </section>
 
       {/* MEDIA API LIBRARY & UPLOADER */}
       <section className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-4">
