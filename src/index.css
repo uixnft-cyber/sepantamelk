@@ -215,3 +215,27 @@ html.dark .sepanta-about .text-\[\#9A762F\],
 html.dark .about-preview-surface .text-\[\#9A762F\] { color: #e9c477; }
 html.dark .sepanta-about .text-\[\#1D5A50\] { color: #76ddd1; border-color: #76ddd1; }
 html.dark .about-preview-surface { background: #1b2225; }
+
+
+/* Stable mobile/PWA viewport: no pinch or double-tap page magnification.
+   Native browser accessibility zoom controls may still override this. */
+html, body {
+  max-width: 100%;
+  overflow-x: clip;
+  touch-action: pan-x pan-y;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+@media (max-width: 767px) {
+  /* iOS Safari otherwise magnifies small inputs when the keyboard opens. */
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea {
+    font-size: 16px !important;
+  }
+  .consultant-auth input {
+    scroll-margin-block: 24px;
+  }
+  .consultant-auth {
+    padding-bottom: max(1.25rem, env(safe-area-inset-bottom));
+  }
+}

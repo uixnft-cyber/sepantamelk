@@ -68,11 +68,11 @@ export function Header({
         >
           {!logoError ? (
             <img
-              src="/icon.svg"
+              src="/sepanta-logo.webp"
               alt="دپارتمان املاک سپنتا"
               referrerPolicy="no-referrer"
               onError={() => setLogoError(true)}
-              className="h-7 md:h-8 lg:h-9 w-auto object-contain"
+              className="h-9 md:h-9 lg:h-10 w-auto max-w-[132px] lg:max-w-[148px] object-contain"
             />
           ) : (
             <span className="text-lg font-extrabold tracking-tight text-[#454545] whitespace-nowrap">
@@ -82,7 +82,7 @@ export function Header({
         </a>
 
         {/* Zone 2: Clean single-line nav links visible on desktop/tablet (md+) */}
-        <nav className="hidden md:flex items-center gap-3 lg:gap-5 text-xs lg:text-[13px] font-medium text-[#454545]/85">
+        <nav className="hidden xl:flex items-center gap-3 xl:gap-5 text-xs lg:text-[13px] font-medium text-[#454545]/85">
           {navLinks.map((item) => {
             const isActive =
               currentPath === item.path ||
@@ -150,7 +150,7 @@ export function Header({
             type="button"
             onClick={() => setMobileOpen((prev) => !prev)}
             aria-label="منوی ناوبری"
-            className="md:hidden inline-flex items-center justify-center w-10 h-10 rounded-lg border border-slate-200 text-[#454545] hover:bg-[#F5F6F6] transition-colors"
+            className="xl:hidden inline-flex items-center justify-center w-10 h-10 rounded-lg border border-slate-200 text-[#454545] hover:bg-[#F5F6F6] transition-colors"
           >
             {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
@@ -159,7 +159,7 @@ export function Header({
 
       {/* Mobile Navigation Drawer */}
       {mobileOpen && (
-        <div className="md:hidden border-t border-slate-200 bg-white px-4 py-4 space-y-1.5">
+        <div className="xl:hidden border-t border-slate-200 bg-white px-4 py-4 space-y-1.5">
           <a
             href={`tel:${officePhone}`}
             dir="ltr"

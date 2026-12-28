@@ -48,7 +48,6 @@ export function ConsultantPortal({
   const [email, setEmail] = useState('');
   const [username, setUsername] = useState('');
   const [specialty, setSpecialty] = useState('خرید، فروش و اجاره مسکونی');
-  const [licenseCode, setLicenseCode] = useState('');
   const [regPassword, setRegPassword] = useState('');
 
   const [authError, setAuthError] = useState('');
@@ -70,6 +69,34 @@ export function ConsultantPortal({
 
   const isConsultant = authUser?.role === 'consultant' && Boolean(token);
   const pendingApproval = authUser?.status === 'pending';
+
+  useEffect(() => {
+    if (isConsultant) return;
+    const viewport = window.visualViewport;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const keepFieldVisible = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const field = document.activeElement;
+        if (!(field instanceof HTMLInputElement) || !field.closest('.consultant-auth')) return;
+        const rect = field.getBoundingClientRect();
+        const top = viewport?.offsetTop ?? 0;
+        const bottom = top + (viewport?.height ?? window.innerHeight);
+        if (rect.bottom > bottom - 24 || rect.top < top + 16) {
+          field.scrollIntoView({ block: 'center', behavior: 'instant' });
+        }
+      }, 100);
+    };
+    document.addEventListener('focusin', keepFieldVisible);
+    viewport?.addEventListener('resize', keepFieldVisible);
+    window.addEventListener('resize', keepFieldVisible);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('focusin', keepFieldVisible);
+      viewport?.removeEventListener('resize', keepFieldVisible);
+      window.removeEventListener('resize', keepFieldVisible);
+    };
+  }, [isConsultant]);
 
   useEffect(() => {
     if (!quickActionSignal || !isConsultant) return;
@@ -146,7 +173,6 @@ export function ConsultantPortal({
             email,
             username,
             specialty,
-            licenseCode,
             password: regPassword,
           }),
         },
@@ -261,8 +287,8 @@ export function ConsultantPortal({
   // AUTH VIEW (Dedicated Consultant Login & Registration Page)
   if (!isConsultant) {
     return (
-      <div className="max-w-[1040px] mx-auto px-4 sm:px-6 py-12 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        <div className="lg:col-span-5 space-y-5 pt-2">
+      <div className="consultant-auth max-w-[1040px] mx-auto px-4 sm:px-6 py-5 lg:py-12 grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-8 items-start">
+        <div className="order-2 lg:order-1 lg:col-span-5 space-y-4 pt-2">
           <p className="text-xs font-semibold text-[#007E7A]">پورتال اختصاصی مشاوران دپارتمان املاک سپنتا</p>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-[#454545] leading-snug">
             ثبت‌نام، ورود و بارگذاری فایل‌های ملکی
@@ -283,7 +309,8 @@ export function ConsultantPortal({
           </div>
         </div>
 
-        <div className="lg:col-span-7 bg-[#F5F6F6] border border-[#D9A441]/40 rounded-2xl p-6 sm:p-8 space-y-6">
+        <div className="order-1 lg:order-2 lg:col-span-7 bg-[#F5F6F6] border border-[#D9A441]/40 rounded-2xl p-4 sm:p-8 space-y-4">
+          <div className="flex justify-center"><div className="bg-[#FFFFFF] px-3 py-1 rounded-lg"><img src="/sepanta-logo.webp" alt="دپارتمان املاک سپنتا" className="h-11 w-auto max-w-[175px] object-contain" /></div></div>
           <div className="grid grid-cols-2 gap-1.5 bg-white p-1 rounded-xl border border-slate-200">
             <button
               type="button"
@@ -354,8 +381,8 @@ export function ConsultantPortal({
               </button>
             </form>
           ) : (
-            <form onSubmit={handleRegister} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <form onSubmit={handleRegister} className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-[#454545] mb-1.5">
                     نام و نام خانوادگی *
@@ -363,6 +390,7 @@ export function ConsultantPortal({
                   <input
                     type="text"
                     required
+                    name="fullName" autoComplete="name"
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="نام کامل مشاور"
@@ -376,6 +404,7 @@ export function ConsultantPortal({
                   <input
                     type="tel"
                     required
+                    name="phone" autoComplete="tel"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="09120000000"
@@ -398,44 +427,18 @@ export function ConsultantPortal({
                     className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#009F9B]"
                   />
                 </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-[#454545] mb-1.5">ایمیل *</label>
                   <input
                     type="email"
                     required
+                    name="email" autoComplete="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="advisor@example.com"
                     className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#009F9B]"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#454545] mb-1.5">
-                    کد صنفی / عضویت (اختیاری)
-                  </label>
-                  <input
-                    type="text"
-                    value={licenseCode}
-                    onChange={(e) => setLicenseCode(e.target.value)}
-                    placeholder="مثلاً SP-1240"
-                    className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#009F9B]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#454545] mb-1.5">
-                  حوزه تخصصی و مناطق فعالیت
-                </label>
-                <input
-                  type="text"
-                  value={specialty}
-                  onChange={(e) => setSpecialty(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#009F9B]"
-                />
               </div>
 
               <div>
@@ -449,6 +452,18 @@ export function ConsultantPortal({
                   name="password" autoComplete="new-password" value={regPassword}
                   onChange={(e) => setRegPassword(e.target.value)}
                   placeholder="حداقل ۱۲ کاراکتر"
+                  className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#009F9B]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#454545] mb-1.5">
+                  حوزه تخصصی و مناطق فعالیت
+                </label>
+                <input
+                  type="text"
+                  value={specialty}
+                  onChange={(e) => setSpecialty(e.target.value)}
                   className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#009F9B]"
                 />
               </div>

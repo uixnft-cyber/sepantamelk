@@ -21,11 +21,11 @@ export function Footer({ onNavigate, officePhone }: FooterProps) {
             {!logoError ? (
               <div className="inline-flex items-center bg-[#FFFFFF] px-3 py-1.5 rounded-lg">
                 <img
-                  src="/icon.svg"
+                  src="/sepanta-logo.webp"
                   alt="دپارتمان املاک سپنتا"
                   referrerPolicy="no-referrer"
                   onError={() => setLogoError(true)}
-                  className="h-8 w-auto object-contain"
+                  className="h-10 w-auto max-w-[160px] object-contain"
                 />
               </div>
             ) : (
@@ -39,7 +39,7 @@ export function Footer({ onNavigate, officePhone }: FooterProps) {
                 نشانی دفتر مرکزی: {OFFICE_ADDRESS}
               </p>
               <p className="flex flex-wrap items-center gap-1.5">
-                <span>تلفن دفتر:</span>
+                
                 <a
                   href={`tel:${officePhone}`}
                   dir="ltr"
