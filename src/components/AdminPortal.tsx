@@ -1,3 +1,4 @@
+import { PasswordInput } from './PasswordInput';
 import { AdminChatPanel, ChatNotificationButton, useAdminChat } from './AdminChatPanel';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
@@ -460,8 +461,8 @@ export function AdminPortal({
                 <label className="block text-xs font-semibold text-[#454545] mb-1.5">
                   کلید راه‌اندازی یک‌باره
                 </label>
-                <input
-                  type="password"
+                <PasswordInput
+                  aria-label="کلید راه‌اندازی یک‌باره"
                   required
                   autoComplete="off"
                   value={bootstrapKey}
@@ -547,8 +548,8 @@ export function AdminPortal({
                 <label className="block text-xs font-semibold text-[#454545] mb-1.5">
                   رمز عبور جدید مدیر کل (حداقل ۱۲ کاراکتر)
                 </label>
-                <input
-                  type="password"
+                <PasswordInput
+                  aria-label="رمز عبور"
                   required
                   minLength={12}
                   autoComplete="new-password"
@@ -561,8 +562,8 @@ export function AdminPortal({
                 <label className="block text-xs font-semibold text-[#454545] mb-1.5">
                   تکرار رمز عبور
                 </label>
-                <input
-                  type="password"
+                <PasswordInput
+                  aria-label="تکرار رمز عبور"
                   required
                   minLength={12}
                   autoComplete="new-password"
@@ -601,8 +602,8 @@ export function AdminPortal({
                 <label className="block text-xs font-semibold text-[#454545] mb-1.5">
                   رمز عبور مدیر کل
                 </label>
-                <input
-                  type="password"
+                <PasswordInput
+                  aria-label="رمز عبور"
                   required
                   name="password" autoComplete="current-password"
                   value={password}

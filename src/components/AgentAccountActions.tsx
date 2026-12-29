@@ -1,3 +1,4 @@
+import { PasswordInput } from './PasswordInput';
 import { useState, type FormEvent } from 'react';
 import { apiFetch } from '../utils/format';
 
@@ -64,8 +65,8 @@ export function AgentAccountActions({ mode, onNavigate }: AgentAccountActionsPro
           />
         )}
         {mode === 'reset-password' && token && (
-          <input
-            type="password"
+          <PasswordInput
+            aria-label="رمز عبور"
             required
             minLength={12}
             autoComplete="new-password"

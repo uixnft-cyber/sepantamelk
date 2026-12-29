@@ -1,3 +1,4 @@
+import { PasswordInput } from './PasswordInput';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   CheckCircle2,
@@ -360,8 +361,8 @@ export function ConsultantPortal({
 
               <div>
                 <label className="block text-xs font-semibold text-[#454545] mb-1.5">رمز عبور</label>
-                <input
-                  type="password"
+                <PasswordInput
+                  aria-label="رمز عبور ورود"
                   required
                   name="password" autoComplete="current-password" value={loginPassword}
                   onChange={(e) => setLoginPassword(e.target.value)}
@@ -445,8 +446,8 @@ export function ConsultantPortal({
                 <label className="block text-xs font-semibold text-[#454545] mb-1.5">
                   رمز عبور (حداقل ۱۲ کاراکتر) *
                 </label>
-                <input
-                  type="password"
+                <PasswordInput
+                  aria-label="رمز عبور ثبت‌نام"
                   required
                   minLength={12}
                   name="password" autoComplete="new-password" value={regPassword}
